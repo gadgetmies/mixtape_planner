@@ -24,7 +24,7 @@ import InputLabel from '@material-ui/core/InputLabel'
 import CircularProgress from '@material-ui/core/CircularProgress'
 import GithubCorner from 'react-github-corner'
 
-import { graphWalk } from './lib/graphWalk'
+import { graphWalk } from './lib/breadthWalk'
 import defaultPlaylist from './test/playlist'
 import parsePlaylist from './lib/parseTracklist'
 import defaultTracklist from './test/tracklist'
