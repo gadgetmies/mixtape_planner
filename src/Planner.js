@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import SpotifyWebApi from 'spotify-web-api-js'
 import * as R from 'ramda'
 import { OAuth2AuthCodePKCE } from '@bity/oauth2-auth-code-pkce'
 
 import { makeStyles } from '@material-ui/core/styles'
 import Container from '@material-ui/core/Container'
-import { Button, ButtonGroup } from '@material-ui/core'
+import { Button, ButtonGroup, Card, CardContent, CardActions, Grid } from '@material-ui/core'
 import Dialog from '@material-ui/core/Dialog'
 import DialogActions from '@material-ui/core/DialogActions'
 import DialogContent from '@material-ui/core/DialogContent'
@@ -22,9 +22,9 @@ import Switch from '@material-ui/core/Switch'
 import Input from '@material-ui/core/Input'
 import InputLabel from '@material-ui/core/InputLabel'
 import CircularProgress from '@material-ui/core/CircularProgress'
+import { Lock, Timeline } from '@material-ui/icons'
 import GithubCorner from 'react-github-corner'
 
-import { graphWalk } from './lib/breadthWalk'
 import defaultPlaylist from './test/playlist'
 import parsePlaylist from './lib/parseTracklist'
 import defaultTracklist from './test/tracklist'
@@ -33,8 +33,15 @@ import { getPropertyLimits, limits, normalize } from './lib/arrayHelppers'
 import pathToTSV from './lib/pathToTSV'
 import TracklistInstructions from './TracklistInstructions'
 import pitchClassToCamelotKeyNumber from './lib/pitchClassToCamelotKeyNumber'
+import Network from 'vis-react'
 
-const minimumTrackCountForPenalties = 80
+// eslint-disable-next-line import/no-webpack-loader-syntax
+import worker from 'workerize-loader!./lib/breadthWalk'
+import { SwapHoriz } from '@material-ui/icons'
+import Typography from '@material-ui/core/Typography' // eslint-disable-line import/no-webpack-loader-syntax
+
+const MINIMUM_TRACK_COUNT_FOR_PENALTIES = 80
+const MAX_PATHS_TO_DISPLAY = 20
 
 const getFirstProperty = (track) => R.path([0], Object.entries(track.properties))
 const getFirstPropertyName = (track) => R.path([0], getFirstProperty(track))
@@ -62,13 +69,105 @@ const useStyles = makeStyles((theme) => ({
   },
 }))
 
+function msToMinutesAndSeconds(ms) {
+  const d = new Date(Date.UTC(0, 0, 0, 0, 0, 0, ms))
+  const parts = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()]
+  return parts.map((s) => String(s).padStart(2, '0')).join(':')
+}
+
+const getId = (track, i) => Number(`${track.id}.${R.reverse(String(i))}`)
+
+function calculateGraph(paths) {
+  let edges = []
+  const targetPropertyName = 'to'
+  const sourcePropertyName = 'from'
+  for (const { path } of paths) {
+    for (let i = 0; i < path.length - 1; ++i) {
+      edges.push({
+        [sourcePropertyName]: getId(path[i], i),
+        [targetPropertyName]: getId(path[i + 1], i + 1),
+      })
+    }
+  }
+  return {
+    nodes: R.uniq(
+      paths
+        .map(R.prop('path'))
+        .map((path) =>
+          path.map((track, i, path) => {
+            return {
+              ...track,
+              level: i,
+            }
+            /*
+            const id = getId(track, i)
+            return {
+              id,
+              label: truncateTitle(track.title),
+              color: i === 0 ? '#f0f' : i === path.length - 1 ? '#ff0000' : '#000000',
+              value: id,
+              level: i,
+            }*/
+          })
+        )
+        .flat()
+    ),
+    edges: R.uniq(edges),
+  }
+}
+
+function finishCalculation(
+  setCachedTargetValues,
+  parameterRange,
+  targetLength,
+  targetFn,
+  setParametersChanged,
+  setProcessing,
+  setProcessingMessage,
+  pathsRef,
+  setGraph
+) {
+  setCachedTargetValues(getTargetValues(parameterRange, targetLength, targetFn.fn))
+  setParametersChanged(false)
+  setProcessing(false)
+  setProcessingMessage('')
+  const calculated = calculateGraph(pathsRef.current)
+  console.log({ calculated })
+  setGraph(calculated)
+}
+
+const trackToString = (track) => `${track.artist} - ${track.title}`
+
 const Planner = () => {
   const [tracklist, setTracklist] = useState(defaultPlaylist)
   const [tracks, setTracks] = useState(parsePlaylist(tracklist))
-  const [paths, setPaths] = useState([])
-  const [selectedPath, setSelectedPath] = useState({ penalty: undefined, path: parsePlaylist(defaultTracklist) })
-  const [targetLength, setTargetLength] = useState(5)
-  const [timeout, setTimeout] = useState(2)
+
+  const pathsRef = useRef([])
+  const [paths, _setPaths] = useState(pathsRef.current)
+  const setPaths = (paths) => {
+    pathsRef.current = paths
+    _setPaths(pathsRef.current)
+  }
+
+  const [trackOptions, setTrackOptions] = useState([])
+  const [trackOptionsDialogOpen, setTrackOptionsDialogOpen] = useState(false)
+
+  const selectedPathRef = useRef({ penalty: undefined, path: parsePlaylist(defaultTracklist) })
+  const [selectedPath, _setSelectedPath] = useState(selectedPathRef.current)
+  const setSelectedPath = (selectedPath) => {
+    selectedPathRef.current = selectedPath
+    _setSelectedPath(selectedPathRef.current)
+  }
+
+  const workerInstanceRef = React.useRef(undefined)
+  const [workerInstance, _setWorkerInstance] = React.useState(workerInstanceRef.current)
+  const setWorkerInstance = (workerInstance) => {
+    workerInstanceRef.current = workerInstance
+    _setWorkerInstance(workerInstance)
+  }
+
+  const [targetLength, setTargetLength] = useState(6)
+  const [timeoutValue, setTimeoutValueValue] = useState(2)
   const [tolerance, setTolerance] = useState(3)
   const [useConservativeKeyTransitions, setUseConservativeKeyTransitions] = useState(false)
   const [maxTempoDifference, setMaxTempoDifference] = useState(5)
@@ -91,18 +190,22 @@ const Planner = () => {
   const targetFunctions = [
     {
       name: 'Raising Saw',
+      params: { name: 'raisingSaw', args: [7, targetLength] },
       fn: raisingSaw(7, targetLength),
     },
     {
       name: 'Saw',
+      params: { name: 'saw', args: [7] },
       fn: saw(7),
     },
     {
       name: 'Absolute sine',
+      params: { name: 'absoluteSine', args: [] },
       fn: absoluteSine,
     },
     {
       name: 'Manual',
+      // TODO: params: {name: 'manual', args: [targetValues]},
       fn: (i) => targetValues[i].value,
     },
   ]
@@ -116,6 +219,19 @@ const Planner = () => {
   const [selectedSpotifyPlaylist, setSelectedSpotifyPlaylist] = React.useState('')
   const [spotifyPlaylistItems, setSpotifyPlaylistItems] = React.useState([])
   const [importingSpotifyPlaylist, setImportingSpotifyPlaylist] = React.useState(false)
+
+  const [graph, setGraph] = useState({ edges: [], nodes: [] })
+
+  const [timerEnd, setTimerEnd] = useState()
+  const [timeLeft, setTimeLeft] = useState()
+
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      if (timeLeft < 0 || !processing) return
+      setTimeLeft(timerEnd - Date.now())
+    }, 1000)
+    return () => clearInterval(intervalId)
+  }, [timeLeft, timerEnd, processing])
 
   const initializeAndOpenSpotifyPlaylistDialog = async (accessToken) => {
     spotify = new SpotifyWebApi()
@@ -232,6 +348,7 @@ const Planner = () => {
 
   const classes = useStyles()
 
+  const path = selectedPath?.path
   return (
     <>
       <Container maxWidth="md">
@@ -549,10 +666,10 @@ const Planner = () => {
               max={5}
               step={0.1}
               valueLabelDisplay="on"
-              value={timeout}
+              value={timeoutValue}
               disabled={processing}
               onChange={(_, value) => {
-                setTimeout(value)
+                setTimeoutValueValue(value)
                 setParametersChanged(true)
               }}
             />
@@ -569,7 +686,7 @@ const Planner = () => {
                 setParametersChanged(true)
               }}
             />
-            {tracks.length < minimumTrackCountForPenalties ? null : (
+            {tracks.length < MINIMUM_TRACK_COUNT_FOR_PENALTIES ? null : (
               <>
                 <h4>Tolerance (use bigger values if smaller do not yield results)</h4>
                 <Slider
@@ -612,48 +729,105 @@ const Planner = () => {
           <Button
             color="primary"
             variant="contained"
-            disabled={!intro || (!parametersChanged && paths.length !== 0) || processing || editingPlaylist}
+            disabled={!intro || processing || editingPlaylist}
             onClick={async () => {
               setProcessing(true)
               setPaths([])
               setProcessingMessage('')
+              setSelectedPath(undefined)
 
               document.getElementById('result').scrollIntoView({ behavior: 'smooth', block: 'end' })
 
-              const paths = await graphWalk({
+              const newWorkerInstance = new worker()
+              setWorkerInstance(newWorkerInstance)
+
+              newWorkerInstance.addEventListener('message', (message) => {
+                const type = message.data.type
+                if (type === 'done') {
+                  console.log('done')
+                  finishCalculation(
+                    setCachedTargetValues,
+                    parameterRange,
+                    targetLength,
+                    targetFn,
+                    setParametersChanged,
+                    setProcessing,
+                    setProcessingMessage,
+                    pathsRef,
+                    setGraph
+                  )
+                } else if (type === 'path') {
+                  console.log('Found a path!')
+                  const newPaths = [...pathsRef.current, message.data.path]
+                  newPaths.sort((a, b) => {
+                    const penaltyDifference = a.penalty - b.penalty
+                    return penaltyDifference === 0 ? Math.random() - 0.5 : penaltyDifference
+                  })
+                  console.log('Updating paths')
+                  setPaths(newPaths)
+                  console.log('Updated paths')
+
+                  if (newPaths.length > 0) {
+                    setSelectedPath(newPaths[0])
+                  }
+                }
+              })
+
+              newWorkerInstance.run({
                 tracks,
                 intro,
                 outro,
                 targetLength,
+                penalties: { [targetProperty]: { weight: 1, fn: targetFn.params } },
                 tolerance,
                 maxTempoDifference,
-                filterByPenalty: tracks.length > minimumTrackCountForPenalties,
+                filterByPenalty: tracks.length > MINIMUM_TRACK_COUNT_FOR_PENALTIES,
                 useConservativeKeyTransitions,
-                timeout,
+                timeout: timeoutValue,
                 seed,
-                penalties: { [targetProperty]: { weight: 1, fn: targetFn.fn } },
               })
 
-              setCachedTargetValues(getTargetValues(parameterRange, targetLength, targetFn.fn))
-              setParametersChanged(false)
-              setPaths(paths)
+              const timeoutMs = Number(timeoutValue) * 60 * 1000
+              setTimerEnd(Date.now() + timeoutMs)
 
-              if (paths.length > 0) {
-                setSelectedPath(paths[0])
-              }
-
-              setProcessing(false)
-              setEditingSelectedTracklistResult(false)
-
-              setProcessingMessage(
-                paths.length === 0
-                  ? 'No suitable orders found. Try increasing processing timeout or tolerance in the advanced options.'
-                  : ''
-              )
+              setTimeout(() => {
+                workerInstanceRef.current.terminate()
+                finishCalculation(
+                  setCachedTargetValues,
+                  parameterRange,
+                  targetLength,
+                  targetFn,
+                  setParametersChanged,
+                  setProcessing,
+                  setProcessingMessage,
+                  pathsRef,
+                  setGraph
+                )
+              }, timeoutMs)
             }}
           >
             Generate order
           </Button>
+          <Button
+            onClick={() => {
+              workerInstance.terminate()
+              finishCalculation(
+                setCachedTargetValues,
+                parameterRange,
+                targetLength,
+                targetFn,
+                setParametersChanged,
+                setProcessing,
+                setProcessingMessage,
+                pathsRef,
+                setGraph
+              )
+            }}
+            disabled={!processing}
+          >
+            Stop
+          </Button>
+          {processing && <div>Processing time left: {timeLeft && msToMinutesAndSeconds(timeLeft)}</div>}
         </p>
         {processingMessage ? <p>{processingMessage}</p> : null}
         {processing ? (
@@ -667,7 +841,7 @@ const Planner = () => {
           {!processing ? (
             <>
               <ButtonGroup color="primary" variant="contained">
-                {paths.map((path, i) => (
+                {paths.slice(0, MAX_PATHS_TO_DISPLAY).map((path, i) => (
                   <Button
                     key={i}
                     color={path === selectedPath ? 'secondary' : 'primary'}
@@ -680,6 +854,9 @@ const Planner = () => {
                   </Button>
                 ))}
               </ButtonGroup>
+              {!selectedPath || !selectedPath.penalty ? null : (
+                <h3>Deviation from target curve (smaller is better): {Math.round(selectedPath.penalty * 100) / 100}</h3>
+              )}
               <h3>
                 Tracklist
                 <div className={classes.buttonRow}>
@@ -690,7 +867,7 @@ const Planner = () => {
                     variant="contained"
                     onClick={() => {
                       if (!editingSelectedTracklistResult) {
-                        if (selectedPath.path.length !== 0) {
+                        if (selectedPath?.path.length !== 0) {
                           setSelectedTracklist(pathToTSV(selectedPath.path))
                         }
                       }
@@ -701,70 +878,162 @@ const Planner = () => {
                   </Button>
                 </div>
               </h3>
-              {!editingSelectedTracklistResult ? (
-                <Tracklist tracks={selectedPath.path} />
-              ) : (
-                <>
-                  <TracklistInstructions>
-                    After exporting the playlist, open the web page and copy and paste the contents (including the
-                    headers) into the field below. Then click the Done button above and if everything goes well, the
-                    graphs should update!
-                  </TracklistInstructions>
-                  <br />
-                  <TextField
-                    fullWidth={true}
-                    rowsMax={20}
-                    multiline
-                    display={editingSelectedTracklistResult ? 'block' : 'none'}
-                    variant="outlined"
-                    onChange={(e) => {
-                      const textArea = e.target
-                      setSelectedTracklist(textArea.value)
-                      selectedPath.path = parsePlaylist(textArea.value)
-                      selectedPath.penalty = undefined
-                      setSelectedPath(selectedPath)
-                      const newLength = selectedPath.path.length
-                      if (newLength > targetLength) {
-                        setTargetLength(newLength)
-                        setCachedTargetValues(getTargetValues(parameterRange, newLength, targetFn.fn))
-                      }
+              <Dialog open={trackOptionsDialogOpen} onClose={() => setTrackOptionsDialogOpen(false)}>
+                {trackOptions.map((track) => (
+                  <div>{trackToString(track)}</div>
+                ))}
+              </Dialog>
+              <div style={{ display: 'flex' }}>
+                {!editingSelectedTracklistResult ? (
+                  <Tracklist
+                    tracks={path || []}
+                    onLockedChanged={(i) => {
+                      path[i].locked = !path[i].locked
+                      setSelectedPath({ ...selectedPath, path })
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Tab') {
-                        e.preventDefault()
+                    onSwapClicked={(i) => {
+                      const filter = graph.nodes.filter(R.propEq(i, 'level'))
+                      console.log({ filter })
+                      setTrackOptions(filter)
+                      setTrackOptionsDialogOpen(true)
+                    }}
+                  />
+                ) : (
+                  <>
+                    <TracklistInstructions>
+                      After exporting the playlist, open the web page and copy and paste the contents (including the
+                      headers) into the field below. Then click the Done button above and if everything goes well, the
+                      graphs should update!
+                    </TracklistInstructions>
+                    <br />
+                    <TextField
+                      fullWidth={true}
+                      rowsMax={20}
+                      multiline
+                      display={editingSelectedTracklistResult ? 'block' : 'none'}
+                      variant="outlined"
+                      onChange={(e) => {
                         const textArea = e.target
-                        const start = textArea.selectionStart
-                        const end = textArea.selectionEnd
-
-                        textArea.value = textArea.value.substring(0, start) + '\t' + textArea.value.substring(end)
-                        textArea.selectionStart = textArea.selectionEnd = start + 1
                         setSelectedTracklist(textArea.value)
-
-                        selectedPath.path = parsePlaylist(textArea.value)
-                        selectedPath.penalty = undefined
-                        setSelectedPath(selectedPath)
-                        const newLength = selectedPath.path.length
+                        const newSelectedPath = {
+                          path: parsePlaylist(textArea.value),
+                          penalty: undefined,
+                        }
+                        setSelectedPath(newSelectedPath)
+                        const newLength = newSelectedPath.path.length
                         if (newLength > targetLength) {
                           setTargetLength(newLength)
                           setCachedTargetValues(getTargetValues(parameterRange, newLength, targetFn.fn))
                         }
-                      }
-                    }}
-                    value={selectedTracklist}
-                  />
-                </>
-              )}
-              <>
-                {!selectedPath || !selectedPath.penalty ? null : (
-                  <h3>Correlation with target curve ({Math.round(selectedPath.penalty * 100) / 100})</h3>
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Tab') {
+                          e.preventDefault()
+                          const textArea = e.target
+                          const start = textArea.selectionStart
+                          const end = textArea.selectionEnd
+
+                          textArea.value = textArea.value.substring(0, start) + '\t' + textArea.value.substring(end)
+                          textArea.selectionStart = textArea.selectionEnd = start + 1
+                          setSelectedTracklist(textArea.value)
+
+                          const newSelectedPath = {
+                            path: parsePlaylist(textArea.value),
+                            penalty: undefined,
+                          }
+                          setSelectedPath(newSelectedPath)
+                          const newLength = newSelectedPath.path.length
+                          if (newLength > targetLength) {
+                            setTargetLength(newLength)
+                            setCachedTargetValues(getTargetValues(parameterRange, newLength, targetFn.fn))
+                          }
+                        }
+                      }}
+                      value={selectedTracklist}
+                    />
+                  </>
                 )}
+                {/*
+                Graph:
+                {console.log({ graph })}
+                <Network
+                  graph={graph}
+                  options={{
+                    height: '500',
+                    layout: {
+                      hierarchical: {
+                        enabled: true,
+                      },
+                    },
+                    nodes: {
+                      shape: 'dot',
+                      scaling: {
+                        customScalingFunction: function (min, max, total, value) {
+                          return selectedPath.path.some((track, i) => getId(track, i) === value) ? 0.1 : 0.01
+                        },
+                        min: 5,
+                        max: 150,
+                      },
+                    },
+                  }}
+                  events={{}}
+                  key={Math.random()}
+                />
+                */}
+              </div>
+
+              <div>
+                <h3>Find more options</h3>
+                {!path
+                  ? null
+                  : R.splitWhenever(R.prop('locked'), path).map((tracks) => {
+                      const firstTrack = path[Math.max(tracks[0].position - 1, 0)]
+                      const lastTrack = path[Math.min(tracks[tracks.length - 1].position + 1, path.length - 1)]
+                      return (
+                        <Card>
+                          <CardContent>
+                            <Grid sx={{ flexGrow: 1 }} container spacing={2} justifyContent="flex-start">
+                              <Grid container spacing={1}>
+                                <Grid item xs={1}>
+                                  <Typography>{firstTrack.position + 1}.</Typography>
+                                </Grid>
+                                <Grid item xs={1}>
+                                  {firstTrack.locked ? <Lock /> : ''}
+                                </Grid>
+                                <Grid item xs={8}>
+                                  {trackToString(firstTrack)}
+                                </Grid>
+                              </Grid>
+                              <Grid container>
+                                <Grid item xs={1}>
+                                  <Typography>{lastTrack.position + 1}.</Typography>
+                                </Grid>
+                                <Grid item xs={1}>
+                                  {lastTrack.locked ? <Lock /> : ''}
+                                </Grid>
+                                <Grid item xs={8}>
+                                  {trackToString(lastTrack)}
+                                </Grid>
+                              </Grid>
+                            </Grid>
+                          </CardContent>
+                          <CardActions>
+                            <Button size="small" color="primary" variant="contained" startIcon={<Timeline />}>
+                              Generate
+                            </Button>
+                          </CardActions>
+                        </Card>
+                      )
+                    })}
+              </div>
+              <>
                 <Chart
                   options={{
                     chart: {
                       id: 'apexchart-example',
                     },
                     xaxis: {
-                      categories: selectedPath.path.map((pathItem) => truncateTitle(pathItem.title)),
+                      categories: selectedPath?.path.map((pathItem) => truncateTitle(pathItem.title)),
                       name: 'Track',
                     },
                     yaxis: {
@@ -782,7 +1051,7 @@ const Planner = () => {
                     },
                     {
                       name: 'Actual',
-                      data: selectedPath.path.map(R.path(['properties', targetProperty])),
+                      data: selectedPath?.path.map(R.path(['properties', targetProperty])),
                     },
                   ]}
                   height="200"
@@ -794,13 +1063,13 @@ const Planner = () => {
                       id: 'apexchart-example',
                     },
                     xaxis: {
-                      categories: selectedPath.path.map((pathItem) => truncateTitle(pathItem.title)),
+                      categories: selectedPath?.path.map((pathItem) => truncateTitle(pathItem.title)),
                     },
                   }}
                   series={[
                     {
                       name: 'key',
-                      data: selectedPath.path.map(R.prop('keyNumber')),
+                      data: selectedPath?.path.map(R.prop('keyNumber')),
                     },
                   ]}
                   height="200"
