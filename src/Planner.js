@@ -26,13 +26,17 @@ import { getPropertyLimits, limits, normalize } from './lib/arrayHelppers'
 import pathToTSV from './lib/pathToTSV'
 import TracklistInstructions from './TracklistInstructions'
 import Network from 'vis-react'
+import { dedupeByHammingDistance, defaultDiversityThreshold } from './lib/pathDiversity'
 
 // eslint-disable-next-line import/no-webpack-loader-syntax
 import worker from 'workerize-loader!./lib/breadthWalk'
 import { SwapHoriz } from '@material-ui/icons'
 import Typography from '@material-ui/core/Typography' // eslint-disable-line import/no-webpack-loader-syntax
 
-const MINIMUM_TRACK_COUNT_FOR_PENALTIES = 80
+// Back-compat default: the previous codebase gated filterByPenalty on
+// (tracks.length > 80). The toggle now lets the user override this in
+// either direction at any playlist size.
+const FILTER_BY_PENALTY_DEFAULT_THRESHOLD = 80
 const MAX_PATHS_TO_DISPLAY = 20
 
 const getFirstProperty = (track) => R.path([0], Object.entries(track.properties))
@@ -165,6 +169,10 @@ const Planner = () => {
   const [parametersChanged, setParametersChanged] = useState(true)
   const [seed, setSeed] = useState(0)
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false)
+  const [filterByPenalty, setFilterByPenalty] = useState(tracks.length > FILTER_BY_PENALTY_DEFAULT_THRESHOLD)
+  // null = "use default for this targetLength"; otherwise the explicit
+  // override the user typed into the advanced-options input.
+  const [diversityDistanceOverride, setDiversityDistanceOverride] = useState(null)
   const [targetValues, setTargetValues] = useState(
     [8, 8, 9, 9, 2, 3, 6, 9, 10, 5, 6, 7, 10, 10, 6, 7, 8, 9, 10, 10].map((value) => ({ value }))
   )
@@ -503,7 +511,20 @@ const Planner = () => {
                 setParametersChanged(true)
               }}
             />
-            {tracks.length < MINIMUM_TRACK_COUNT_FOR_PENALTIES ? null : (
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={filterByPenalty}
+                  disabled={processing}
+                  onChange={() => {
+                    setFilterByPenalty(!filterByPenalty)
+                    setParametersChanged(true)
+                  }}
+                />
+              }
+              label="Filter by per-step penalty"
+            />
+            {!filterByPenalty ? null : (
               <>
                 <h4>Tolerance (use bigger values if smaller do not yield results)</h4>
                 <Slider
@@ -520,6 +541,26 @@ const Planner = () => {
                 />
               </>
             )}
+            <h4>
+              Result diversity (minimum differing positions, default{' '}
+              {defaultDiversityThreshold(targetLength)})
+            </h4>
+            <Input
+              size="small"
+              type="number"
+              value={diversityDistanceOverride == null ? '' : diversityDistanceOverride}
+              placeholder={String(defaultDiversityThreshold(targetLength))}
+              disabled={processing}
+              onChange={(e) => {
+                const raw = e.target.value
+                if (raw === '') {
+                  setDiversityDistanceOverride(null)
+                } else {
+                  const parsed = parseInt(raw)
+                  setDiversityDistanceOverride(Number.isNaN(parsed) ? null : Math.max(0, parsed))
+                }
+              }}
+            />
 
             <h4>Seed</h4>
             <Input
@@ -589,12 +630,23 @@ const Planner = () => {
                     if (aKey > bKey) return 1
                     return 0
                   })
+                  // Diversity post-processing: collapse near-duplicate
+                  // paths so the alternative-result buttons surface
+                  // genuinely different orderings, not minor variations
+                  // from the same search branch. Runs after the penalty
+                  // sort so the lower-penalty representative of each
+                  // cluster wins.
+                  const diversityDistance =
+                    diversityDistanceOverride != null
+                      ? diversityDistanceOverride
+                      : defaultDiversityThreshold(targetLength)
+                  const diversePaths = dedupeByHammingDistance(newPaths, diversityDistance)
                   console.log('Updating paths')
-                  setPaths(newPaths)
+                  setPaths(diversePaths)
                   console.log('Updated paths')
 
-                  if (newPaths.length > 0) {
-                    setSelectedPath(newPaths[0])
+                  if (diversePaths.length > 0) {
+                    setSelectedPath(diversePaths[0])
                   }
                 }
               })
@@ -607,7 +659,7 @@ const Planner = () => {
                 penalties: { [targetProperty]: { weight: 1, fn: targetFn.params } },
                 tolerance,
                 maxTempoDifference,
-                filterByPenalty: tracks.length > MINIMUM_TRACK_COUNT_FOR_PENALTIES,
+                filterByPenalty,
                 useConservativeKeyTransitions,
                 timeout: timeoutValue,
                 seed,
@@ -896,6 +948,58 @@ const Planner = () => {
                     {
                       name: 'key',
                       data: selectedPath?.path.map(R.prop('keyNumber')),
+                    },
+                  ]}
+                  height="200"
+                />
+                <h3>Tempo</h3>
+                <Chart
+                  options={{
+                    chart: {
+                      id: 'tempo-chart',
+                    },
+                    xaxis: {
+                      categories: selectedPath?.path.map((pathItem) => truncateTitle(pathItem.title)),
+                    },
+                    stroke: {
+                      // [tempo, upper-band, lower-band]
+                      width: [3, 1, 1],
+                      dashArray: [0, 4, 4],
+                    },
+                    colors: ['#008FFB', '#FF9F43', '#FF9F43'],
+                    fill: {
+                      type: ['solid', 'solid', 'solid'],
+                      opacity: [1, 0.4, 0.4],
+                    },
+                    legend: {
+                      show: true,
+                    },
+                  }}
+                  series={[
+                    {
+                      name: 'tempo',
+                      type: 'line',
+                      data: selectedPath?.path.map(R.prop('tempo')) || [],
+                    },
+                    {
+                      name: `+${maxTempoDifference}% band`,
+                      type: 'line',
+                      data: (selectedPath?.path || []).map((track, i, arr) => {
+                        if (i === 0) return null
+                        const prevTempo = arr[i - 1].tempo
+                        if (prevTempo == null) return null
+                        return Number((prevTempo * (1 + maxTempoDifference / 100)).toFixed(2))
+                      }),
+                    },
+                    {
+                      name: `-${maxTempoDifference}% band`,
+                      type: 'line',
+                      data: (selectedPath?.path || []).map((track, i, arr) => {
+                        if (i === 0) return null
+                        const prevTempo = arr[i - 1].tempo
+                        if (prevTempo == null) return null
+                        return Number((prevTempo * (1 - maxTempoDifference / 100)).toFixed(2))
+                      }),
                     },
                   ]}
                   height="200"

@@ -407,17 +407,28 @@ Beyond the per-algorithm fixes above:
 
 ### 5.2 Results
 
-- **Diversity in returned paths.** Today's "N alternatives" buttons in the
+- ~~**Diversity in returned paths.** Today's "N alternatives" buttons in the
   UI are often near-identical because all paths come from the same DFS
   branch (or the same best-first prefix). De-duplicate by Hamming distance
-  before returning, or run independent restarts with different seeds.
+  before returning, or run independent restarts with different seeds.~~ —
+  done in `improve-result-diversity-and-ux`: `src/lib/pathDiversity.js`
+  exposes `dedupeByHammingDistance` and is wired into the path-handling
+  site in `Planner.js`. Default `D = max(1, floor(targetLength / 4))`
+  with an advanced-options override.
 
 ### 5.3 UX
 
-- **Visualise tempo in the result chart**, not just keys. Tuning
-  `maxTempoDifference` is blind right now.
-- **Expose `filterByPenalty`** instead of gating it on the magic threshold
-  `minimumTrackCountForPenalties = 80` in `Planner.js:37`.
+- ~~**Visualise tempo in the result chart**, not just keys. Tuning
+  `maxTempoDifference` is blind right now.~~ — done in
+  `improve-result-diversity-and-ux`: the result panel now renders a
+  tempo chart with `+/-maxTempoDifference%` reference bands around each
+  transition.
+- ~~**Expose `filterByPenalty`** instead of gating it on the magic threshold
+  `minimumTrackCountForPenalties = 80` in `Planner.js:37`.~~ — done in
+  `improve-result-diversity-and-ux`: the magic gate is gone; an explicit
+  "Filter by per-step penalty" toggle in advanced options controls the
+  behaviour, defaulting to on for playlists larger than 80 tracks but
+  visible and overridable at any size.
 
 ---
 
