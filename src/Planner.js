@@ -1,16 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import SpotifyWebApi from 'spotify-web-api-js'
 import * as R from 'ramda'
-import { OAuth2AuthCodePKCE } from '@bity/oauth2-auth-code-pkce'
 
 import { makeStyles } from '@material-ui/core/styles'
 import Container from '@material-ui/core/Container'
 import { Button, ButtonGroup, Card, CardContent, CardActions, Grid } from '@material-ui/core'
 import Dialog from '@material-ui/core/Dialog'
-import DialogActions from '@material-ui/core/DialogActions'
-import DialogContent from '@material-ui/core/DialogContent'
-import DialogTitle from '@material-ui/core/DialogTitle'
-import FormControl from '@material-ui/core/FormControl'
 import Tracklist from './Tracklist'
 import TextField from '@material-ui/core/TextField'
 import Slider from '@material-ui/core/Slider'
@@ -20,7 +14,6 @@ import Chart from 'react-apexcharts'
 import FormControlLabel from '@material-ui/core/FormControlLabel'
 import Switch from '@material-ui/core/Switch'
 import Input from '@material-ui/core/Input'
-import InputLabel from '@material-ui/core/InputLabel'
 import CircularProgress from '@material-ui/core/CircularProgress'
 import { Lock, Timeline } from '@material-ui/icons'
 import GithubCorner from 'react-github-corner'
@@ -32,7 +25,6 @@ import { absoluteSine, raisingSaw, saw } from './lib/penalties'
 import { getPropertyLimits, limits, normalize } from './lib/arrayHelppers'
 import pathToTSV from './lib/pathToTSV'
 import TracklistInstructions from './TracklistInstructions'
-import pitchClassToCamelotKeyNumber from './lib/pitchClassToCamelotKeyNumber'
 import Network from 'vis-react'
 
 // eslint-disable-next-line import/no-webpack-loader-syntax
@@ -53,14 +45,7 @@ const getTargetValues = ({ min, max }, targetLength, fn) => {
 const truncate = (length) => (input) => (input.length > length ? `${input.substring(0, length)}...` : input)
 const truncateTitle = truncate(10)
 
-let oauth
-let spotify
-
 const useStyles = makeStyles((theme) => ({
-  formControl: {
-    margin: theme.spacing(1),
-    width: '100%',
-  },
   buttonRow: {
     display: 'inline-block',
     '& > *': {
@@ -215,11 +200,6 @@ const Planner = () => {
   const [cachedTargetValues, setCachedTargetValues] = useState(
     getTargetValues(parameterRange, targetLength, targetFn.fn)
   )
-  const [playlistDialogOpen, setPlaylistDialogOpen] = React.useState(false)
-  const [selectedSpotifyPlaylist, setSelectedSpotifyPlaylist] = React.useState('')
-  const [spotifyPlaylistItems, setSpotifyPlaylistItems] = React.useState([])
-  const [importingSpotifyPlaylist, setImportingSpotifyPlaylist] = React.useState(false)
-
   const [graph, setGraph] = useState({ edges: [], nodes: [] })
 
   const [timerEnd, setTimerEnd] = useState()
@@ -232,119 +212,6 @@ const Planner = () => {
     }, 1000)
     return () => clearInterval(intervalId)
   }, [timeLeft, timerEnd, processing])
-
-  const initializeAndOpenSpotifyPlaylistDialog = async (accessToken) => {
-    spotify = new SpotifyWebApi()
-    spotify.setAccessToken(accessToken.token.value)
-
-    let playlists = []
-    let offset = 0
-    let total
-    do {
-      const response = await spotify.getUserPlaylists({ offset })
-      playlists = playlists.concat(
-        response.items.filter(({ tracks: { total } }) => total > 0).map(({ name, id }) => ({ id, name }))
-      )
-      total = response.total
-      offset += response.limit
-    } while (offset < total)
-
-    setSpotifyPlaylistItems(playlists)
-
-    setPlaylistDialogOpen(true)
-  }
-
-  useEffect(() => {
-    if (!oauth) {
-      oauth = new OAuth2AuthCodePKCE({
-        authorizationUrl: `https://accounts.spotify.com/authorize`,
-        tokenUrl: `https://accounts.spotify.com/api/token`,
-        clientId: '01726eb65f8f4f28a640d74bd65deab1',
-        scopes: ['playlist-read-private'],
-        redirectUrl: process.env.REACT_APP_REDIRECT_URL || 'http://localhost:3000',
-        onAccessTokenExpiry(refreshAccessToken) {
-          console.log('Expired! Access token needs to be renewed.')
-          // alert('We will try to get a new access token via grant code or refresh token.')
-          return refreshAccessToken()
-        },
-        onInvalidGrant(refreshAuthCodeOrRefreshToken) {
-          console.log('Expired! Auth code or refresh token needs to be renewed.')
-          // alert('Redirecting to auth server to obtain a new auth grant code.')
-          //return refreshAuthCodeOrRefreshToken();
-        },
-      })
-
-      oauth
-        .isReturningFromAuthServer()
-        .then((hasAuthCode) => {
-          if (!hasAuthCode) {
-            console.log('Something wrong...no auth code.')
-            return
-          }
-          window.history.replaceState({}, document.title, window.location.href.split('?')[0])
-          return oauth.getAccessToken().then((token) => initializeAndOpenSpotifyPlaylistDialog(token))
-        })
-        .catch((potentialError) => {
-          if (potentialError) {
-            console.log(potentialError)
-          }
-        })
-    }
-  })
-
-  const handlePlaylistDialogClose = () => {
-    setPlaylistDialogOpen(false)
-  }
-
-  const handlePlaylistSelected = async () => {
-    try {
-      setImportingSpotifyPlaylist(true)
-      const playlist = await spotify.getPlaylist(selectedSpotifyPlaylist)
-      const tracksFromPlaylist = playlist.tracks.items.map(({ track: { id, name, artists, popularity } }) => ({
-        id,
-        artist: artists.map(({ name }) => name).join(', '),
-        title: name,
-        popularity,
-      }))
-
-      const features = await spotify.getAudioFeaturesForTracks(tracksFromPlaylist.map(({ id }) => id))
-      let parsedPlaylist = R.zipWith(
-        ({ artist, title, popularity }, features) => ({
-          artist,
-          title,
-          keyNumber: pitchClassToCamelotKeyNumber[features.key],
-          isMinor: false,
-          tempo: features.tempo,
-          properties: {
-            Energy: Math.round(features.energy * 10),
-            Danceability: Math.round(features.danceability * 10),
-            Valence: Math.round(features.valence * 10),
-            Instrumentalness: Math.round(features.instrumentalness * 10),
-            Popularity: Math.round(popularity / 10),
-          },
-        }),
-        tracksFromPlaylist,
-        features.audio_features
-      )
-      setTracks(parsedPlaylist)
-      const firstPropertyName = getFirstPropertyName(parsedPlaylist[0])
-      setTargetProperty(firstPropertyName)
-      setTargetProperties(Object.keys(parsedPlaylist[0].properties))
-      setParameterRange(getPropertyLimits(firstPropertyName, parsedPlaylist))
-
-      setEditingPlaylist(false)
-      setParametersChanged(true)
-      setIntro(parsedPlaylist[0])
-      setOutro(undefined)
-      setPlaylistDialogOpen(false)
-    } finally {
-      setImportingSpotifyPlaylist(false)
-    }
-  }
-
-  const handleSpotifyPlaylistChange = (event) => {
-    setSelectedSpotifyPlaylist(event.target.value)
-  }
 
   const classes = useStyles()
 
@@ -370,22 +237,6 @@ const Planner = () => {
             color="primary"
             variant="contained"
             disabled={processing}
-            onClick={async () => {
-              try {
-                const accessToken = await oauth.getAccessToken()
-                await initializeAndOpenSpotifyPlaylistDialog(accessToken)
-              } catch (e) {
-                await oauth.fetchAuthorizationCode()
-              }
-            }}
-          >
-            Import from Spotify
-          </Button>
-          <Button
-            size="small"
-            color="primary"
-            variant="contained"
-            disabled={processing}
             onClick={() => {
               if (editingPlaylist) {
                 setEditingPlaylist(false)
@@ -402,40 +253,6 @@ const Planner = () => {
             {editingPlaylist ? 'Parse' : 'Import / Edit TSV'}
           </Button>
         </div>
-        <Dialog disableBackdropClick disableEscapeKeyDown open={playlistDialogOpen} onClose={handlePlaylistDialogClose}>
-          <DialogTitle>Select playlist</DialogTitle>
-          <DialogContent>
-            <form>
-              <FormControl className={classes.formControl}>
-                <InputLabel id="demo-dialog-select-label">Playlist</InputLabel>
-                <Select
-                  labelId="demo-dialog-select-label"
-                  id="demo-dialog-select"
-                  value={selectedSpotifyPlaylist}
-                  onChange={handleSpotifyPlaylistChange}
-                  input={<Input />}
-                >
-                  <MenuItem value=""></MenuItem>
-                  {spotifyPlaylistItems.map(({ id, name }) => (
-                    <MenuItem value={id}>{name}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </form>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={handlePlaylistDialogClose} color="primary" disabled={importingSpotifyPlaylist}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handlePlaylistSelected}
-              color="primary"
-              disabled={selectedSpotifyPlaylist === '' || importingSpotifyPlaylist}
-            >
-              Ok
-            </Button>
-          </DialogActions>
-        </Dialog>
         {editingPlaylist ? (
           <>
             <br />

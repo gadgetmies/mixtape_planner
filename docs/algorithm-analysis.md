@@ -150,18 +150,6 @@ const raw = Math.abs(t1.keyNumber - t2.keyNumber)
 const wheel = Math.min(raw, 12 - raw)
 ```
 
-#### `isMinor` hard-coded to `false` for Spotify imports — `Planner.js:202`
-
-```js
-isMinor: false,
-```
-
-Spotify returns `features.mode` (0 = minor, 1 = major). Hard-coding to `false`
-means every imported track is treated as major, breaking conservative
-transitions entirely and giving the Camelot picker incorrect adjacency.
-
-Fix: `isMinor: features.mode === 0`.
-
 #### `% 11` in `isSuitableKey` — `keys.js:2`
 
 ```js
@@ -410,7 +398,7 @@ practice it always runs to the UI's timeout. A quality-based early stop
 | Memory                       | `O(depth)` stack                      | Unbounded frontier                       |
 | Path diversity in results    | Near-duplicates from one branch       | More variety                             |
 | First-path latency           | Fast (greedy DFS)                     | Often slow (1 node / iter pre-first)     |
-| Carried-over shared bugs     | seed, wheel wrap, `isMinor=false`     | seed, wheel wrap                         |
+| Carried-over shared bugs     | seed, wheel wrap                      | seed, wheel wrap                         |
 
 ---
 
@@ -427,9 +415,6 @@ Beyond the per-algorithm fixes above:
 - **More tempo ratios**: `calculateTempoDifference` checks 1× and 2× only.
   80→120 (1.5×, very mixable) currently scores as 33% off and is filtered.
   Add 3/2 and 4/3.
-- **Use more Spotify features**: `acousticness`, `loudness`, `liveness`,
-  `mode`, `time_signature` are dropped. Time-signature mismatches in
-  particular should be a hard filter or large penalty.
 
 ### 5.2 Results
 
@@ -455,32 +440,30 @@ Beyond the per-algorithm fixes above:
 |---|--------------------------------------|--------------------------------------------------------|
 | 1 | `breadthWalk.js:126, 159`            | `return` → `continue`                                  |
 | 2 | `keys.js:9-10`                       | Make `keyDistance` use `min(d, 12-d)`                  |
-| 3 | `Planner.js:202`                     | `isMinor: features.mode === 0` for Spotify imports     |
-| 4 | `graphWalk.js:111`                   | Compare bound against `currentPenalty`, not `node.currentPenalty` |
-| 5 | `breadthWalk.js:16-17`               | Move module-level mutable state into `run`             |
-| 6 | `graphWalk.js:152` / `breadthWalk.js:109` | Fix the seeded shuffle (use `const rng = seedrandom(...)`, Fisher–Yates) |
+| 3 | `graphWalk.js:111`                   | Compare bound against `currentPenalty`, not `node.currentPenalty` |
+| 4 | `breadthWalk.js:16-17`               | Move module-level mutable state into `run`             |
+| 5 | `graphWalk.js:152` / `breadthWalk.js:109` | Fix the seeded shuffle (use `const rng = seedrandom(...)`, Fisher–Yates) |
 
 ### Medium
 
 | # | Where                                | What                                                   |
 |---|--------------------------------------|--------------------------------------------------------|
-| 7 | `breadthWalk.js`                     | Replace frontier with a binary heap                    |
-| 8 | `breadthWalk.js`                     | Cap frontier size (beam search)                        |
-| 9 | `breadthWalk.js`                     | Add admissible `h`, switch to `f = g + h`              |
-| 10 | `breadthWalk.js:176`                | Bitmask / Set for remaining tracks                     |
-| 11 | `breadthWalk.js`                    | Inject `onPath` / `onDone` callbacks                   |
-| 12 | `keys.js:2`                         | Rewrite `isSuitableKey` using explicit wheel distance  |
+| 6 | `breadthWalk.js`                     | Replace frontier with a binary heap                    |
+| 7 | `breadthWalk.js`                     | Cap frontier size (beam search)                        |
+| 8 | `breadthWalk.js`                     | Add admissible `h`, switch to `f = g + h`              |
+| 9 | `breadthWalk.js:176`                 | Bitmask / Set for remaining tracks                     |
+| 10 | `breadthWalk.js`                    | Inject `onPath` / `onDone` callbacks                   |
+| 11 | `keys.js:2`                         | Rewrite `isSuitableKey` using explicit wheel distance  |
 
 ### Larger refactors
 
 | #  | Area                                | What                                                   |
 |----|-------------------------------------|--------------------------------------------------------|
-| 13 | Scoring model                       | Add smoothness term and tempo target curve             |
-| 14 | Result diversity                    | De-duplicate / cluster returned paths                  |
-| 15 | UI                                  | Tempo chart + expose advanced filter toggles           |
-| 16 | Spotify import                      | Use more audio features; hard-filter on time signature |
+| 12 | Scoring model                       | Add smoothness term and tempo target curve             |
+| 13 | Result diversity                    | De-duplicate / cluster returned paths                  |
+| 14 | UI                                  | Tempo chart + expose advanced filter toggles           |
 
-The first six can be done in an afternoon and remove most of the
+The first five can be done in an afternoon and remove most of the
 correctness landmines. The medium tier turns `breadthWalk.js` into a proper
 A\* / beam-search implementation and is where the real quality and speed
 gains live.

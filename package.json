@@ -6,7 +6,6 @@
   "license": "MIT",
   "dependencies": {
     "@babel/plugin-proposal-private-property-in-object": "^7.21.11",
-    "@bity/oauth2-auth-code-pkce": "^2.12.0",
     "@kashuab/react-share": "^4.3.1",
     "@material-ui/core": "^4.11.0",
     "@material-ui/icons": "^4.11.2",
@@ -23,7 +22,6 @@
     "react-router-dom": "^5.2.0",
     "react-scripts": "4.0.3",
     "seedrandom": "^3.0.5",
-    "spotify-web-api-js": "^1.5.1",
     "tinyurl": "^1.1.7",
     "use-url-search-params": "^2.3.13",
     "uuid": "^9.0.1",

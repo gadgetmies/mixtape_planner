@@ -7,6 +7,10 @@ Give the app a go: https://gadgetmies.github.io/mixtape_planner/
 
 ![Screenshot](./screenshot.png)
 
+## Importing tracks
+
+The only supported import path is pasting a tab-separated-values (TSV) block (with headers `Artist`, `Title`, `Tempo`, `Key`, and any property columns) into the in-app "Import / Edit TSV" field and clicking Parse.
+
 # Create React App Stuff below
 
 # Getting Started with Create React App
