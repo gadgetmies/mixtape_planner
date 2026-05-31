@@ -121,52 +121,24 @@ const rng = seedrandom(String(seed))
 // Use Fisher–Yates with rng(); sort-with-random-comparator is biased anyway.
 ```
 
-#### `keyDistance` ignores the Camelot wheel wrap — `keys.js:9-10`
+#### `keyDistance` ignores the Camelot wheel wrap — `keys.js` (fixed)
 
-```js
-export const keyDistance = (useConservativeKeyTransitions) => (t1, t2) =>
-  Math.abs(t1.keyNumber - t2.keyNumber) + ...
-```
+Previously `keyDistance` returned `Math.abs(t1.keyNumber - t2.keyNumber)`,
+which on a circular wheel is wrong: the distance between key `1` and key
+`12` is **1**, not 11. This corrupted the `tooFarFromOutro` pruner at
+`graphWalk.js:104-105`, killing many valid wrap-around paths.
 
-The wheel is circular, so the distance between key `1` and key `12` is
-**1**, not 11.
+Fixed in `fix-camelot-key-correctness`: a `wheelDistance(a, b) =
+min(|a-b|, 12 - |a-b|)` helper lives in `src/lib/keys.js` and is the
+single source of truth used by both `keyDistance` and `isSuitableKey`.
 
-```
-   Truth (Camelot wheel)              keyDistance() returns
-       12 ── 1                            12  →  1
-      /        \                          dist = |12-1| = 11
-    11          2                         ❌ overestimates by 10
-    |            |
-    ...          ...
-```
+#### `% 11` in `isSuitableKey` — `keys.js` (fixed)
 
-This corrupts the `tooFarFromOutro` pruner at `graphWalk.js:104-105`, killing
-many valid paths that wrap around the wheel.
-
-Fix:
-
-```js
-const raw = Math.abs(t1.keyNumber - t2.keyNumber)
-const wheel = Math.min(raw, 12 - raw)
-```
-
-#### `% 11` in `isSuitableKey` — `keys.js:2`
-
-```js
-Math.abs(t1.keyNumber - t2.keyNumber) % 11 <= 1
-```
-
-Happens to give the right answer for a 12-key wheel, but only by arithmetic
-accident:
-
-| raw diff | `% 11` | suitable? | true wheel distance |
-|---------:|-------:|:---------:|---------------------:|
-| 0        | 0      | yes       | 0                    |
-| 1        | 1      | yes       | 1                    |
-| 2..10    | 2..10  | no        | 2..2                 |
-| 11       | 0      | yes       | 1                    |
-
-Brittle and unreadable. Use explicit `min(d, 12 - d)`.
+Previously `isSuitableKey` used `Math.abs(t1.keyNumber - t2.keyNumber) %
+11 <= 1`, which gave the right answer for a 12-key wheel only by
+arithmetic accident and was unreadable. Rewritten in
+`fix-camelot-key-correctness` to use the shared `wheelDistance(...) <= 1`
+helper.
 
 #### Timeout doesn't actually cancel — `promiseHelpers.js:1-16`
 
@@ -267,9 +239,11 @@ Fix: move both inside `run`.
 
 Identical to §2.2. Seed is dead.
 
-#### Same `keyDistance` wrap bug — `breadthWalk.js:155`
+#### Same `keyDistance` wrap bug — `breadthWalk.js:155` (fixed)
 
-Identical to §2.2.
+Fixed alongside the DFS case in `fix-camelot-key-correctness`: both
+algorithms now consume the wheel-aware `keyDistance` from
+`src/lib/keys.js`.
 
 #### `Math.random() - 0.5` as a sort comparator — `breadthWalk.js:190` and `Planner.js:764`
 
@@ -398,7 +372,7 @@ practice it always runs to the UI's timeout. A quality-based early stop
 | Memory                       | `O(depth)` stack                      | Unbounded frontier                       |
 | Path diversity in results    | Near-duplicates from one branch       | More variety                             |
 | First-path latency           | Fast (greedy DFS)                     | Often slow (1 node / iter pre-first)     |
-| Carried-over shared bugs     | seed, wheel wrap                      | seed, wheel wrap                         |
+| Carried-over shared bugs     | seed                                  | seed                                     |
 
 ---
 
@@ -439,7 +413,7 @@ Beyond the per-algorithm fixes above:
 | # | Where                                | What                                                   |
 |---|--------------------------------------|--------------------------------------------------------|
 | 1 | `breadthWalk.js:126, 159`            | `return` → `continue`                                  |
-| 2 | `keys.js:9-10`                       | Make `keyDistance` use `min(d, 12-d)`                  |
+| 2 | `keys.js:9-10`                       | ~~Make `keyDistance` use `min(d, 12-d)`~~ — done in `fix-camelot-key-correctness` |
 | 3 | `graphWalk.js:111`                   | Compare bound against `currentPenalty`, not `node.currentPenalty` |
 | 4 | `breadthWalk.js:16-17`               | Move module-level mutable state into `run`             |
 | 5 | `graphWalk.js:152` / `breadthWalk.js:109` | Fix the seeded shuffle (use `const rng = seedrandom(...)`, Fisher–Yates) |
@@ -453,7 +427,7 @@ Beyond the per-algorithm fixes above:
 | 8 | `breadthWalk.js`                     | Add admissible `h`, switch to `f = g + h`              |
 | 9 | `breadthWalk.js:176`                 | Bitmask / Set for remaining tracks                     |
 | 10 | `breadthWalk.js`                    | Inject `onPath` / `onDone` callbacks                   |
-| 11 | `keys.js:2`                         | Rewrite `isSuitableKey` using explicit wheel distance  |
+| 11 | `keys.js:2`                         | ~~Rewrite `isSuitableKey` using explicit wheel distance~~ — done in `fix-camelot-key-correctness` |
 
 ### Larger refactors
 
