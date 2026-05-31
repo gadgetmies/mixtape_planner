@@ -13,8 +13,6 @@ const penaltyFns = {
 }
 
 const MAX_PATHS = Infinity
-let foundPaths = 0
-let lowestPenalties = []
 
 export const run = async ({
   tracks,
@@ -42,6 +40,11 @@ export const run = async ({
     filterByPenalty,
     timeout,
   })
+
+  // State is local to this invocation so two back-to-back runs cannot
+  // poison each other via stale best-so-far records.
+  let foundPaths = 0
+  let lowestPenalties = []
 
   const minAndMaxValuesForPenalties = Object.fromEntries(
     Object.keys(penalties).map((key) => {
@@ -102,11 +105,22 @@ export const run = async ({
     }
   }
 
+  // Construct exactly one seeded RNG and shuffle with Fisher–Yates.
+  // The previous form `sort(() => seedrandom(seed) - 0.5)` built a new RNG
+  // per comparator call and subtracted 0.5 from an object, yielding NaN —
+  // the comparator never indicated an order, so no shuffle happened.
+  const rng = seedrandom(String(seed))
+  const initialTracksLeft = R.without([intro, outro], tracks)
+  for (let i = initialTracksLeft.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[initialTracksLeft[i], initialTracksLeft[j]] = [initialTracksLeft[j], initialTracksLeft[i]]
+  }
+
   let nextPaths = [
     {
       previous: null,
       track: intro,
-      tracksLeft: R.without([intro, outro], tracks).sort(() => seedrandom(seed) - 0.5),
+      tracksLeft: initialTracksLeft,
       currentLength: 0,
       currentPenalty: 0,
     },
@@ -123,7 +137,9 @@ export const run = async ({
         node.currentPenalty > (lowestPenalties[node.currentLength] || Infinity) * 2
       ) {
         console.log('Penalty too high')
-        return
+        // Skip just this node; the remaining nodes in the batch are
+        // independent and must still be processed.
+        continue
       }
 
       lowestPenalties[node.currentLength] = Math.min(
@@ -156,7 +172,9 @@ export const run = async ({
 
       if (tooFarFromOutro || atTargetLength || suitableTracks.length === 0) {
         console.log('Too far from outro or no suitable tracks found')
-        return // TODO: use yield?
+        // Skip just this node; the remaining nodes in the batch are
+        // independent and must still be processed.
+        continue
       }
 
       suitableTracks.sort(
@@ -187,7 +205,15 @@ export const run = async ({
     // TODO: order first by length, then by penalty? Or use remaining tracks?
     nextPaths.sort((a, b) => {
       const value = a.currentPenalty / a.currentLength - b.currentPenalty / b.currentLength
-      return value === 0 ? Math.random() - 0.5 : value
+      if (value !== 0) return value
+      // Deterministic, transitive tiebreaker: compare track ids of the
+      // tail node, then length. `Math.random() - 0.5` is non-transitive
+      // and undefined behaviour for Array.prototype.sort.
+      const aId = a.track && a.track.id != null ? String(a.track.id) : ''
+      const bId = b.track && b.track.id != null ? String(b.track.id) : ''
+      if (aId < bId) return -1
+      if (aId > bId) return 1
+      return a.currentLength - b.currentLength
     })
 
     await iterate(nextPaths.splice(0, !foundPaths ? 1 : 100), outro)

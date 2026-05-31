@@ -578,7 +578,16 @@ const Planner = () => {
                   const newPaths = [...pathsRef.current, message.data.path]
                   newPaths.sort((a, b) => {
                     const penaltyDifference = a.penalty - b.penalty
-                    return penaltyDifference === 0 ? Math.random() - 0.5 : penaltyDifference
+                    if (penaltyDifference !== 0) return penaltyDifference
+                    // Deterministic tiebreaker: compare the concatenated
+                    // track ids of the two paths. `Math.random() - 0.5`
+                    // is non-transitive and undefined behaviour for
+                    // Array.prototype.sort.
+                    const aKey = (a.path || []).map((t) => (t && t.id != null ? t.id : '')).join('|')
+                    const bKey = (b.path || []).map((t) => (t && t.id != null ? t.id : '')).join('|')
+                    if (aKey < bKey) return -1
+                    if (aKey > bKey) return 1
+                    return 0
                   })
                   console.log('Updating paths')
                   setPaths(newPaths)

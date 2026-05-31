@@ -93,33 +93,39 @@ timeout.
 
 ### 2.2 Issues
 
-#### B&B prune is off by one — `graphWalk.js:111`
+#### B&B prune is off by one — `graphWalk.js:111` (fixed)
+
+Previously:
 
 ```js
 if (filterByPenalty && node.currentPenalty > bestRoute.penalty) return
 ```
 
-`node.currentPenalty` is the cumulative penalty *up to but not including* this
-node's contribution. The local `currentPenalty` computed at line 75 already
-includes it. Using the wrong one lets the search descend one extra ply past
-the bound — exponential overhead at depth.
+`node.currentPenalty` was the cumulative penalty *up to but not including*
+this node's contribution. The local `currentPenalty` computed at line 75
+already includes it. Using the wrong one let the search descend one extra
+ply past the bound — exponential overhead at depth.
 
-#### The seeded shuffle does nothing — `graphWalk.js:152`
+Fixed in `fix-search-algorithm-bugs`: the prune now compares the local
+`currentPenalty` (post-addition) against `bestRoute.penalty`, so pruning
+fires one ply earlier as intended.
+
+#### The seeded shuffle does nothing — `graphWalk.js:152` (fixed)
+
+Previously:
 
 ```js
 R.without([intro, outro], tracks).sort(() => seedrandom(seed) - 0.5)
 ```
 
-`seedrandom(seed)` constructs a **new RNG instance** every comparator call.
-Subtracting `0.5` from an object yields `NaN`, so the comparator never
-indicates an order → no shuffling at all. The `seed` UI control is dead.
+`seedrandom(seed)` constructed a **new RNG instance** every comparator
+call. Subtracting `0.5` from an object yields `NaN`, so the comparator
+never indicated an order → no shuffling at all. The `seed` UI control was
+dead.
 
-Correct form:
-
-```js
-const rng = seedrandom(String(seed))
-// Use Fisher–Yates with rng(); sort-with-random-comparator is biased anyway.
-```
+Fixed in `fix-search-algorithm-bugs`: one `seedrandom(String(seed))`
+instance per run, then an unbiased Fisher–Yates shuffle. Same input + same
+seed now produces identical exploration order.
 
 #### `keyDistance` ignores the Camelot wheel wrap — `keys.js` (fixed)
 
@@ -201,12 +207,12 @@ them by penalty as they arrive.
 
 ### 3.2 Issues
 
-#### `return` should be `continue` — twice — `breadthWalk.js:126, 159`
+#### `return` should be `continue` — twice — `breadthWalk.js:126, 159` (fixed)
 
 The outer code passes a batch of up to 100 nodes into `iterate(paths, outro)`.
-Inside, the loop is `for (const node of paths)`. When **any** node hits an
-early-exit condition it `return`s out of the entire function — abandoning
-every remaining node in the batch.
+Inside, the loop is `for (const node of paths)`. Previously when **any** node
+hit an early-exit condition it `return`ed out of the entire function —
+abandoning every remaining node in the batch.
 
 ```
    Intended (continue):                Actual (return):
@@ -218,26 +224,33 @@ every remaining node in the batch.
    skip one, continue                  drop ALL remaining
 ```
 
-Almost certainly the single biggest perf bug — the effective batch size is
-close to 1 whenever pruning fires.
+Almost certainly the single biggest perf bug — the effective batch size
+was close to 1 whenever pruning fired. Fixed in
+`fix-search-algorithm-bugs`: both early-exit branches now `continue` to
+the next node in the batch.
 
-#### Module-level mutable state — `breadthWalk.js:16-17`
+#### Module-level mutable state — `breadthWalk.js:16-17` (fixed)
+
+Previously:
 
 ```js
 let foundPaths = 0
 let lowestPenalties = []
 ```
 
-These live at module scope and are never reset between runs. It "works" only
-because the UI does `new worker()` on every Generate click — a fresh worker
-means a fresh module. The day someone reuses the worker, or imports the
-module twice, results from previous runs poison the next one.
+These lived at module scope and were never reset between runs. It "worked"
+only because the UI does `new worker()` on every Generate click — a fresh
+worker means a fresh module. The day someone reused the worker, or
+imported the module twice, results from previous runs poisoned the next
+one.
 
-Fix: move both inside `run`.
+Fixed in `fix-search-algorithm-bugs`: both are now local `let` bindings
+inside `run`, so each invocation starts with empty state.
 
-#### Same seedrandom bug — `breadthWalk.js:109`
+#### Same seedrandom bug — `breadthWalk.js:109` (fixed)
 
-Identical to §2.2. Seed is dead.
+Identical to §2.2. Fixed alongside the DFS case in
+`fix-search-algorithm-bugs`: single seeded RNG + Fisher–Yates.
 
 #### Same `keyDistance` wrap bug — `breadthWalk.js:155` (fixed)
 
@@ -245,10 +258,12 @@ Fixed alongside the DFS case in `fix-camelot-key-correctness`: both
 algorithms now consume the wheel-aware `keyDistance` from
 `src/lib/keys.js`.
 
-#### `Math.random() - 0.5` as a sort comparator — `breadthWalk.js:190` and `Planner.js:764`
+#### `Math.random() - 0.5` as a sort comparator — `breadthWalk.js:190` and `Planner.js` (fixed)
 
 Non-transitive comparators are undefined behaviour in
-`Array.prototype.sort`. Use a stable tiebreaker (e.g. track id).
+`Array.prototype.sort`. Fixed in `fix-search-algorithm-bugs`: both
+tiebreakers now compare stable track ids (joined path-ids in the
+Planner.js case, tail-node id then length in the frontier sort).
 
 #### Wasted local sort — `breadthWalk.js:162`
 
@@ -412,11 +427,12 @@ Beyond the per-algorithm fixes above:
 
 | # | Where                                | What                                                   |
 |---|--------------------------------------|--------------------------------------------------------|
-| 1 | `breadthWalk.js:126, 159`            | `return` → `continue`                                  |
+| 1 | `breadthWalk.js:126, 159`            | ~~`return` → `continue`~~ — done in `fix-search-algorithm-bugs` |
 | 2 | `keys.js:9-10`                       | ~~Make `keyDistance` use `min(d, 12-d)`~~ — done in `fix-camelot-key-correctness` |
-| 3 | `graphWalk.js:111`                   | Compare bound against `currentPenalty`, not `node.currentPenalty` |
-| 4 | `breadthWalk.js:16-17`               | Move module-level mutable state into `run`             |
-| 5 | `graphWalk.js:152` / `breadthWalk.js:109` | Fix the seeded shuffle (use `const rng = seedrandom(...)`, Fisher–Yates) |
+| 3 | `graphWalk.js:111`                   | ~~Compare bound against `currentPenalty`, not `node.currentPenalty`~~ — done in `fix-search-algorithm-bugs` |
+| 4 | `breadthWalk.js:16-17`               | ~~Move module-level mutable state into `run`~~ — done in `fix-search-algorithm-bugs` |
+| 5 | `graphWalk.js:152` / `breadthWalk.js:109` | ~~Fix the seeded shuffle (use `const rng = seedrandom(...)`, Fisher–Yates)~~ — done in `fix-search-algorithm-bugs` |
+| 5b | `breadthWalk.js:190` / `Planner.js` | ~~Deterministic sort tiebreaker (no `Math.random() - 0.5`)~~ — done in `fix-search-algorithm-bugs` |
 
 ### Medium
 
