@@ -27,7 +27,7 @@ The core SHALL treat `windowPrefix` entries as occupying positions −1, −2, �
 
 #### Scenario: Prefix blocks position 1
 - **WHEN** `artistWindow = 3`, the prefix is `[[7]]` and node B has people `[7]`
-- **THEN** B is never at position 1 (distance 2 from the prefix entry), and may be at position 2 or later only if no other conflict applies
+- **THEN** B is never at position 1 or 2 (distances 2 and 3 from the prefix entry, both ≤ N), and may be at position 3 or later only if no other conflict applies
 
 #### Scenario: Intro never rejected
 - **WHEN** the pinned intro shares a person with the last prefix entry
