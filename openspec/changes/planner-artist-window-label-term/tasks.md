@@ -40,7 +40,7 @@
 
 ## 5. Docs and handoff to tfe
 
-- [ ] 5.1 README: add a "Headless core (used by track-feature-extractor)" section with `yarn build:core`, `yarn test:core`, the no-third-party-code rule, the new inputs (`artistWindow`, `people`, `windowPrefix`, `labelWeight`, `label`), and the rule that tfe vendors `build-core/setplanner_core.js` unchanged.
+- [x] 5.1 README: add a "Headless core (used by track-feature-extractor)" section with `yarn build:core`, `yarn test:core`, the no-third-party-code rule, the new inputs (`artistWindow`, `people`, `windowPrefix`, `labelWeight`, `label`), and the rule that tfe vendors `build-core/setplanner_core.js` unchanged.
 - [ ] 5.2 Tell the tfe half (`track-feature-extractor` `planner-artist-window-label-term`) the final commit and that its `set-planner.md` copy step must use `build-core/`.
 - [ ] 5.3 Clean the history into atomic commits: recovery, build script, window, label, docs.
 - [ ] 5.4 `yarn test:core` and the existing `src/test/*` green. Final bundle byte-identity recorded: `check-core-identity.sh` against the newly vendored tfe file after re-vendoring.

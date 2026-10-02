@@ -127,5 +127,12 @@ A "Headless core (used by track-feature-extractor)" section: what it is, `yarn b
 
 ## Open Questions
 
-- Which esbuild version reproduces the bundle? Determined in task 1.
+- Which esbuild version reproduces the bundle? **Resolved:** 0.28.1 (pinned; 0.24.0 also matches), exact byte identity, no header stripped (`docs/core-recovery.md`).
 - Should the user's untracked `breadth` tests be ported onto the recovered core later? Listed as a follow-up only.
+
+## Implementation notes (agent, during apply)
+
+- **Prefix distance (D6 vs the spec scenario wording).** The window is `|p − q| ≤ N` with prefix entries at −1, −2, …. So with `N = 3` and prefix `[[7]]`, a node with person 7 is blocked at positions 1 *and* 2 (distances 2 and 3), and first allowed at position 3. The spec scenario "Prefix blocks position 1" says "may be at position 2 or later only if no other conflict applies"; position 2 *is* such a conflict (distance 3 ≤ N). The implementation follows D6/D3 (distance ≤ N); `coreWindow.js` asserts positions 1 and 2 blocked, 0 allowed.
+- **Invalid inputs.** A non-finite `artistWindow` is treated as absent; a fractional N > 1 is floored. A non-finite `labelWeight` (NaN, ±Infinity) is treated as 0. `windowPrefix` is ignored when the window is off.
+- **Ids.** `transition(edge, fromId)` looks labels up by numeric node id; the `cMin` loop converts the `edges` object key with `Number(src)`, the same convention as `collectIds`.
+- **`pathDiversity.js` reconciliation** changed the React app's default dedupe threshold to `floor(len/3)` and dropped the `\x01` identity separator, to match the shipped bundle (`docs/core-recovery.md`).
