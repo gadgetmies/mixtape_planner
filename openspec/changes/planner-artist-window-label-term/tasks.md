@@ -1,21 +1,21 @@
 ## 1. Recover the core sources (before any feature edit)
 
-- [ ] 1.1 Copy tfe's `apps/desktop/vendor/setplanner_core.js` (at tfe `main`, last re-vendored in `20510a91`) into the scratch area. Split it at its `// src/...` markers into the 8 module sections.
-- [ ] 1.2 Recreate `src/lib/seededRandom.js`, `src/lib/walks/context.js`, `src/lib/walks/search.js`, `src/lib/walks/finalize.js`, `src/lib/setPlannerCore.js` and `src/setPlannerEntry.js` as ES modules:
+- [x] 1.1 Copy tfe's `apps/desktop/vendor/setplanner_core.js` (at tfe `main`, last re-vendored in `20510a91`) into the scratch area. Split it at its `// src/...` markers into the 8 module sections.
+- [x] 1.2 Recreate `src/lib/seededRandom.js`, `src/lib/walks/context.js`, `src/lib/walks/search.js`, `src/lib/walks/finalize.js`, `src/lib/setPlannerCore.js` and `src/setPlannerEntry.js` as ES modules:
   - `export`s and `import`s restored.
   - esbuild collision renames undone (e.g. `edgeQuality2`).
   - A recovery header and doc comments added (design D2).
-- [ ] 1.3 Diff the bundle's `penalties.js` / `pathDiversity.js` sections against the committed files. Keep the committed files where the rebuild matches, and reconcile only real differences, keeping the React app's imports and `src/test/pathDiversity.js` green.
-- [ ] 1.4 Read-only: diff `../mixtape_planner` (breadth main checkout) untracked `src/lib/setPlannerCore.js`, `src/setPlannerEntry.js` and the untracked tests against the recovered sources. Record the differences in `docs/core-recovery.md`. Do not modify, stage or stash anything there, and confirm its `git status` is unchanged afterwards.
-- [ ] 1.5 Commit as "recovered from vendored bundle (tfe 20510a91)".
+- [x] 1.3 Diff the bundle's `penalties.js` / `pathDiversity.js` sections against the committed files. Keep the committed files where the rebuild matches, and reconcile only real differences, keeping the React app's imports and `src/test/pathDiversity.js` green.
+- [x] 1.4 Read-only: diff `../mixtape_planner` (breadth main checkout) untracked `src/lib/setPlannerCore.js`, `src/setPlannerEntry.js` and the untracked tests against the recovered sources. Record the differences in `docs/core-recovery.md`. Do not modify, stage or stash anything there, and confirm its `git status` is unchanged afterwards.
+- [x] 1.5 Commit as "recovered from vendored bundle (tfe 20510a91)".
 
 ## 2. Build script and byte-identity proof
 
-- [ ] 2.1 Add `esbuild` as an exact-pinned devDependency. Pick the version by trying releases until the rebuild matches, and record it.
-- [ ] 2.2 Add `build:core` (tfe's flags, `--outfile=build-core/setplanner_core.js`) and add `build-core/` to `.gitignore`.
-- [ ] 2.3 Add `scripts/check-core-identity.sh <vendored-path>`: it runs `build:core` and `cmp`s the output. It strips only a documented header if exact identity is impossible.
-- [ ] 2.4 Run the check against tfe's vendored file. It must report identity. Record the command, the esbuild version and the result in `docs/core-recovery.md` and the commit message. **Gate: no task in groups 3–5 starts until this passes.**
-- [ ] 2.5 Add `test:core` (esbuild-bundle each `src/test/core*.js` for node and run it). Add `src/test/coreDefaults.js` with fixed-seed `planSet` snapshots of 3 synthetic crates (unrated, rated, rated + arc) taken from the recovered core.
+- [x] 2.1 Add `esbuild` as an exact-pinned devDependency. Pick the version by trying releases until the rebuild matches, and record it.
+- [x] 2.2 Add `build:core` (tfe's flags, `--outfile=build-core/setplanner_core.js`) and add `build-core/` to `.gitignore`.
+- [x] 2.3 Add `scripts/check-core-identity.sh <vendored-path>`: it runs `build:core` and `cmp`s the output. It strips only a documented header if exact identity is impossible.
+- [x] 2.4 Run the check against tfe's vendored file. It must report identity. Record the command, the esbuild version and the result in `docs/core-recovery.md` and the commit message. **Gate: no task in groups 3–5 starts until this passes.**
+- [x] 2.5 Add `test:core` (esbuild-bundle each `src/test/core*.js` for node and run it). Add `src/test/coreDefaults.js` with fixed-seed `planSet` snapshots of 3 synthetic crates (unrated, rated, rated + arc) taken from the recovered core.
 
 ## 3. Artist spacing window
 

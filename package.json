@@ -30,6 +30,7 @@
     "workerize-loader": "^2.0.0"
   },
   "devDependencies": {
+    "esbuild": "0.28.1",
     "gh-pages": "^3.1.0",
     "prettier": "^2.1.2"
   },
@@ -39,7 +40,9 @@
     "start": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
-    "eject": "react-scripts eject"
+    "eject": "react-scripts eject",
+    "build:core": "esbuild src/setPlannerEntry.js --bundle --format=iife --platform=browser --target=es2020 --outfile=build-core/setplanner_core.js",
+    "test:core": "node scripts/test-core.js"
   },
   "eslintConfig": {
     "extends": [

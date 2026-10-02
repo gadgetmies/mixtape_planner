@@ -81,3 +81,28 @@ read; its `git status` was identical before and after.
   still asserts the `/4` threshold and has the same "lower-penalty wins" bug.
 
 Nothing from the main checkout was copied, staged, stashed or edited.
+
+## Build and byte-identity proof
+
+- `esbuild` is an exact-pinned devDependency: **0.28.1** (the version in tfe's
+  root `package-lock.json` at `20510a91`). 0.24.0 (tfe's current root
+  `node_modules`) also reproduces the bundle exactly; 0.28.1 was pinned.
+- `yarn build:core` = `esbuild src/setPlannerEntry.js --bundle --format=iife
+  --platform=browser --target=es2020 --outfile=build-core/setplanner_core.js`
+  (tfe's documented flags; output in `build-core/`, gitignored, because Create
+  React App's `yarn build` wipes `build/`).
+- Proof, at the recovery commit, before any feature edit:
+
+  ```
+  $ scripts/check-core-identity.sh ../track-feature-extractor/apps/desktop/vendor/setplanner_core.js
+  esbuild 0.28.1
+    build-core/setplanner_core.js  19.6kb
+  IDENTICAL: .../build-core/setplanner_core.js == .../apps/desktop/vendor/setplanner_core.js
+  ```
+
+  Exact byte identity (`cmp`); the documented-header fallback was not needed,
+  so the script strips nothing.
+- `yarn test:core` bundles each `src/test/core*.js` for node with the same
+  esbuild and runs it; `src/test/coreDefaults.js` pins fixed-seed `planSet`
+  results of three synthetic crates (unrated, rated, rated + arc) recorded from
+  the recovered core.
