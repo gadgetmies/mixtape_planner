@@ -23,6 +23,8 @@ export function createSearch(ctx) {
     edges,
     allIds,
     transition,
+    windowSize,
+    conflicts,
     arcPenalty,
     ratingBucket,
     orderNeighbours,
@@ -142,12 +144,16 @@ export function createSearch(ctx) {
     return cos + remaining * cMin > bound.cos
   }
 
-  const legalEdges = (last, visited, pos) => {
+  // Legal next steps from the end of `order` (shared by both dive kinds).
+  const legalEdges = (order, visited) => {
     const out = []
+    const last = order[order.length - 1]
+    const pos = order.length
     for (const edge of edges[last] || []) {
       if (excluded(edge) || visited.has(edge.to)) continue
       if (outro != null && edge.to === outro && pos !== n - 1) continue
       if (outro != null && pos === n - 1 && edge.to !== outro) continue
+      if (windowSize && conflicts(order, edge.to)) continue
       const cos = transition(edge)
       const arc = arcPenalty(pos, edge.to)
       if (cos + arc > maxCost) continue
@@ -164,7 +170,7 @@ export function createSearch(ctx) {
     const rc = [0, 0, 0, 0]
     while (order.length < n) {
       let best = null
-      for (const c of legalEdges(order[order.length - 1], visited, order.length)) {
+      for (const c of legalEdges(order, visited)) {
         if (!best || c.s > best.s || (c.s === best.s && c.cos < best.cos)) best = c
       }
       if (!best) return
@@ -185,7 +191,7 @@ export function createSearch(ctx) {
     let arc = arcPenalty(0, startId)
     const rc = [0, 0, 0, 0]
     while (order.length < n) {
-      const legal = legalEdges(order[order.length - 1], visited, order.length)
+      const legal = legalEdges(order, visited)
       if (!legal.length) return
       let tot = 0
       const w = new Array(legal.length)
@@ -253,6 +259,8 @@ export function createSearch(ctx) {
     if (frame.visited.has(edge.to)) return false
     const posOfNext = frame.order.length
     if (outro != null && edge.to === outro && posOfNext !== n - 1) return false
+    // Window before costs: partials (and so the partial fallback) stay legal.
+    if (windowSize && conflicts(frame.order, edge.to)) return false
     const cosStep = transition(edge)
     const arcStep = arcPenalty(posOfNext, edge.to)
     if (cosStep + arcStep > maxCost) return false

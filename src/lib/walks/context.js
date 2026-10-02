@@ -93,6 +93,8 @@ export function buildContext(params) {
     maxMixCost, // optional per-step cost ceiling (cosine + curve), null => off
     intro, // optional pinned first node id
     outro, // optional pinned last node id
+    artistWindow, // optional: no shared person within N positions (<= 1 => off)
+    windowPrefix, // optional: people sets before position 0, oldest -> newest
   } = params
 
   let A = avoidStrength
@@ -146,6 +148,41 @@ export function buildContext(params) {
     return arr
   }
 
+  // Artist spacing window (artistWindow N, node `people`, windowPrefix): no two
+  // tracks sharing a person within N positions. Prefix entries sit at
+  // positions -1, -2, ... (the last entry at -1). Only checked when placing
+  // position L >= 1: the start node is never rejected. Off (windowSize 0, check
+  // skipped entirely) when N is absent, non-finite or <= 1.
+  const windowN = Number(artistWindow)
+  const windowSize = artistWindow != null && isFinite(windowN) && windowN > 1 ? Math.floor(windowN) : 0
+  const toPeopleSet = (people) => (Array.isArray(people) && people.length ? new Set(people) : null)
+  const peopleById = new Map()
+  for (const node of nodes) {
+    const set = toPeopleSet(node.people)
+    if (set) peopleById.set(node.id, set)
+  }
+  const prefix = windowSize && Array.isArray(windowPrefix) ? windowPrefix.map(toPeopleSet) : []
+  const shares = (a, b) => {
+    if (!a || !b) return false
+    for (const p of a) if (b.has(p)) return true
+    return false
+  }
+  // Would `candidate` at position order.length break the window?
+  const conflicts = (order, candidate) => {
+    const mine = peopleById.get(candidate)
+    if (!mine) return false
+    const L = order.length
+    for (let i = Math.max(0, L - windowSize); i < L; i++) {
+      if (shares(mine, peopleById.get(order[i]))) return true
+    }
+    // prefix[j] sits at position j - prefix.length; its distance to L is
+    // L + prefix.length - j.
+    for (let j = prefix.length - 1; j >= 0 && L + prefix.length - j <= windowSize; j--) {
+      if (shares(mine, prefix[j])) return true
+    }
+    return false
+  }
+
   const excluded = (edge) => edge.rating === 1 || (excludeTwoStar && edge.rating === 2)
 
   // Rated neighbours best-first (random tiebreak); an all-unrated list is
@@ -187,6 +224,8 @@ export function buildContext(params) {
     excluded,
     maxCost,
     transition,
+    windowSize,
+    conflicts,
     arcPenalty,
     rng,
     shuffle,

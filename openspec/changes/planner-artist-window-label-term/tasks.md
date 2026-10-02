@@ -19,9 +19,9 @@
 
 ## 3. Artist spacing window
 
-- [ ] 3.1 `walks/context.js`: parse `artistWindow`, node `people` and `windowPrefix`. Build `peopleById` and a `conflicts(order, candidate)` helper (design D6). It is inactive when the window is ≤ 1.
-- [ ] 3.2 `walks/search.js`: make `legalEdges` take the current order and apply `conflicts` for L ≥ 1, so the greedy and randomized dives get the check. `dfsStep` checks it before computing costs, so partials stay window-legal.
-- [ ] 3.3 Tests `src/test/coreWindow.js`:
+- [x] 3.1 `walks/context.js`: parse `artistWindow`, node `people` and `windowPrefix`. Build `peopleById` and a `conflicts(order, candidate)` helper (design D6). It is inactive when the window is ≤ 1.
+- [x] 3.2 `walks/search.js`: make `legalEdges` take the current order and apply `conflicts` for L ≥ 1, so the greedy and randomized dives get the check. `dfsStep` checks it before computing costs, so partials stay window-legal.
+- [x] 3.3 Tests `src/test/coreWindow.js`:
   - Window 1 / absent equals the 2.5 snapshots.
   - The window holds in sampled dives, in exhaustive DFS (best equals brute force over legal orderings) and in the partial fallback on an infeasible crate.
   - The prefix blocks position 1, and position 0 is never rejected.
