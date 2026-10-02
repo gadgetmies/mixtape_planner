@@ -9,18 +9,20 @@ assert.strictEqual(hammingDistance([t(1), t(2), t(3)], [t(1), t(9), t(3)]), 1)
 assert.strictEqual(hammingDistance([t(1), t(2), t(3)], [t(9), t(9), t(9)]), 3)
 assert.strictEqual(hammingDistance([t(1), t(2)], [t(1), t(2), t(3)]), Infinity)
 
-// Default threshold: max(1, floor(targetLength / 4))
+// Default threshold: max(1, floor(targetLength / 3)) (the headless core's
+// stronger diversity threshold, tfe 7744a5d0)
 assert.strictEqual(defaultDiversityThreshold(0), 1)
 assert.strictEqual(defaultDiversityThreshold(3), 1)
 assert.strictEqual(defaultDiversityThreshold(4), 1)
 assert.strictEqual(defaultDiversityThreshold(8), 2)
-assert.strictEqual(defaultDiversityThreshold(20), 5)
+assert.strictEqual(defaultDiversityThreshold(9), 3)
+assert.strictEqual(defaultDiversityThreshold(20), 6)
 
 // Scenario: two near-identical paths collapse to the lower-penalty one.
 {
   const a = { penalty: 1.0, path: [t(1), t(2), t(3), t(4), t(5), t(6), t(7), t(8)] }
   const b = { penalty: 2.0, path: [t(1), t(2), t(3), t(4), t(5), t(6), t(7), t(9)] } // 1 differ
-  const result = dedupeByHammingDistance([a, b]) // default D = floor(8/4) = 2
+  const result = dedupeByHammingDistance([a, b]) // default D = floor(8/3) = 2
   assert.strictEqual(result.length, 1, 'near-duplicate should collapse')
   assert.strictEqual(result[0].penalty, 1.0, 'lower-penalty representative kept')
 }

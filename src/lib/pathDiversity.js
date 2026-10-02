@@ -21,7 +21,7 @@ const trackIdentity = (track) => {
   // Fallback for tracks that lack an id (defensive — parseTracklist
   // always sets one, but the manual-edit path in Planner.js re-parses
   // freeform text and could in theory drop it).
-  return `${track.artist}${track.title}`
+  return `${track.artist}${track.title}`
 }
 
 export const hammingDistance = (a, b) => {
@@ -34,7 +34,7 @@ export const hammingDistance = (a, b) => {
   return d
 }
 
-export const defaultDiversityThreshold = (targetLength) => Math.max(1, Math.floor(targetLength / 4))
+export const defaultDiversityThreshold = (targetLength) => Math.max(1, Math.floor(targetLength / 3))
 
 // Greedy clustering. We rely on the caller sorting `paths` by penalty
 // ascending so that the first path representing a cluster is the
