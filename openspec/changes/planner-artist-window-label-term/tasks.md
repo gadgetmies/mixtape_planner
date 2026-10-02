@@ -28,9 +28,9 @@
 
 ## 4. Label term
 
-- [ ] 4.1 `walks/context.js`: parse `labelWeight` and node `label`. Add `labelPenalty(a, b)`, which is ≥ 0, and `transition(edge, fromId)`. It branches so that w = 0 / absent returns exactly `wCos·cosine`.
-- [ ] 4.2 `walks/search.js`: pass the source id at all three `transition` call sites (`cMin`, `legalEdges`, `dfsStep`). The ceiling, the tie bound and the reported cost then include the term; `edgeQuality` / `S` stay untouched.
-- [ ] 4.3 Tests `src/test/coreLabel.js`:
+- [x] 4.1 `walks/context.js`: parse `labelWeight` and node `label`. Add `labelPenalty(a, b)`, which is ≥ 0, and `transition(edge, fromId)`. It branches so that w = 0 / absent returns exactly `wCos·cosine`.
+- [x] 4.2 `walks/search.js`: pass the source id at all three `transition` call sites (`cMin`, `legalEdges`, `dfsStep`). The ceiling, the tie bound and the reported cost then include the term; `edgeQuality` / `S` stay untouched.
+- [x] 4.3 Tests `src/test/coreLabel.js`:
   - w = 0 with labels equals the 2.5 snapshots.
   - Every step cost is ≥ 0 at w = ±1.
   - Pruned exhaustive top-k equals a brute-force enumeration at w ∈ {−1, 0, 1} on 6-node crates.

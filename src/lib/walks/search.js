@@ -40,12 +40,14 @@ export function createSearch(ctx) {
     edgeQuality,
   } = ctx
 
-  // Minimum per-step transition cost (admissible cost lower bound).
+  // Minimum per-step transition cost (admissible cost lower bound; includes the
+  // non-negative label term, which needs the source id).
   let cMin = Infinity
   for (const src of Object.keys(edges)) {
+    const fromId = Number(src)
     for (const edge of edges[src]) {
       if (excluded(edge)) continue
-      const c = transition(edge)
+      const c = transition(edge, fromId)
       if (c < cMin) cMin = c
     }
   }
@@ -154,7 +156,7 @@ export function createSearch(ctx) {
       if (outro != null && edge.to === outro && pos !== n - 1) continue
       if (outro != null && pos === n - 1 && edge.to !== outro) continue
       if (windowSize && conflicts(order, edge.to)) continue
-      const cos = transition(edge)
+      const cos = transition(edge, last)
       const arc = arcPenalty(pos, edge.to)
       if (cos + arc > maxCost) continue
       out.push({ edge, cos, arc, s: edgeQuality(edge.rating, A) - arc })
@@ -261,7 +263,7 @@ export function createSearch(ctx) {
     if (outro != null && edge.to === outro && posOfNext !== n - 1) return false
     // Window before costs: partials (and so the partial fallback) stay legal.
     if (windowSize && conflicts(frame.order, edge.to)) return false
-    const cosStep = transition(edge)
+    const cosStep = transition(edge, frame.order[posOfNext - 1])
     const arcStep = arcPenalty(posOfNext, edge.to)
     if (cosStep + arcStep > maxCost) return false
     const childCos = frame.cos + cosStep

@@ -95,6 +95,7 @@ export function buildContext(params) {
     outro, // optional pinned last node id
     artistWindow, // optional: no shared person within N positions (<= 1 => off)
     windowPrefix, // optional: people sets before position 0, oldest -> newest
+    labelWeight, // optional signed label term: > 0 cohesive, < 0 vary, 0 => off
   } = params
 
   let A = avoidStrength
@@ -104,7 +105,25 @@ export function buildContext(params) {
   if (!isFinite(A) || A < 0) A = 0
 
   const wCos = weights.cosine != null ? weights.cosine : 0
-  const transition = (edge) => wCos * edge.cosine
+
+  // Label term (labelWeight w, node `label`): a non-negative adjacent penalty
+  // |w| on a differing pair when w > 0 (cohesive) or an equal pair when w < 0
+  // (vary); 0 when either label is unknown. Never negative, so cMin and the DFS
+  // cost bound stay admissible. Cost-only: it never enters edgeQuality / S.
+  // With w = 0 / absent / non-finite the transition is exactly wCos * cosine
+  // (a separate branch, not an added 0).
+  const labelW = labelWeight == null || !isFinite(Number(labelWeight)) ? 0 : Number(labelWeight)
+  const labelById = new Map()
+  for (const node of nodes) if (node.label != null) labelById.set(node.id, node.label)
+  const labelPenalty = (fromId, toId) => {
+    const la = labelById.get(fromId)
+    const lb = labelById.get(toId)
+    if (la == null || lb == null) return 0
+    if (labelW > 0) return la !== lb ? labelW : 0
+    return la === lb ? -labelW : 0
+  }
+  const transition =
+    labelW === 0 ? (edge) => wCos * edge.cosine : (edge, fromId) => wCos * edge.cosine + labelPenalty(fromId, edge.to)
   const maxCost = maxMixCost == null || maxMixCost === false ? Infinity : Number(maxMixCost)
 
   const allIds = collectIds(nodes, edges)
@@ -224,6 +243,8 @@ export function buildContext(params) {
     excluded,
     maxCost,
     transition,
+    labelWeight: labelW,
+    labelPenalty,
     windowSize,
     conflicts,
     arcPenalty,
