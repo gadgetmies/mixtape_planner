@@ -40,7 +40,9 @@ assert.strictEqual(defaultDiversityThreshold(20), 5)
   const a = { penalty: 5.0, path: [t(1), t(2), t(3), t(4)] }
   const b = { penalty: 1.0, path: [t(1), t(2), t(3), t(99)] } // 1 differ
   const sorted = [a, b].sort((x, y) => x.penalty - y.penalty)
-  const result = dedupeByHammingDistance(sorted) // default D = 1
+  // Explicit D = 2: the default for a 4-track path is 1, which keeps a
+  // 1-position difference (see the explicit-D scenario below).
+  const result = dedupeByHammingDistance(sorted, 2)
   assert.strictEqual(result.length, 1)
   assert.strictEqual(result[0].penalty, 1.0)
 }
