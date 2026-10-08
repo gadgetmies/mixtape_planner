@@ -108,7 +108,7 @@ export const graphWalk = async ({
           tooFarFromOutro ||
           atTargetLength ||
           suitableTracks.length === 0 ||
-          (filterByPenalty && node.currentPenalty > bestRoute.penalty)
+          (filterByPenalty && currentPenalty > bestRoute.penalty)
         ) {
           return accept()
         }
@@ -139,6 +139,17 @@ export const graphWalk = async ({
 
   const graphStart = Date.now()
 
+  // Construct exactly one seeded RNG and shuffle with Fisher–Yates.
+  // The previous form `sort(() => seedrandom(seed) - 0.5)` built a new RNG
+  // per comparator call and subtracted 0.5 from an object, yielding NaN —
+  // the comparator never indicated an order, so no shuffle happened.
+  const rng = seedrandom(String(seed))
+  const shuffledTracks = R.without([intro, outro], tracks)
+  for (let i = shuffledTracks.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[shuffledTracks[i], shuffledTracks[j]] = [shuffledTracks[j], shuffledTracks[i]]
+  }
+
   await promiseOrTimeout(
     () =>
       iterate(
@@ -149,7 +160,7 @@ export const graphWalk = async ({
           currentPenalty: 0,
         },
         outro,
-        R.without([intro, outro], tracks).sort(() => seedrandom(seed) - 0.5)
+        shuffledTracks
       ),
     timeout * 60 * 1000
   )

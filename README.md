@@ -1,81 +1,84 @@
+# Mixtape Planner
 
-# Harmonic mixtape / track combo planner
+A web app that reorders tracks from a tracklist into a sequence of harmonically compatible transitions, optimizing for musical key relationships and energy flow.
 
-A web app that orders tracks from a tracklist into a sequence of harmonically compatible transitions while taking also other parameters, such as the energy level of the tracks, into account.
-
-Give the app a go: https://gadgetmies.github.io/mixtape_planner/
+**Try it live:** [gadgetmies.github.io/mixtape_planner](https://gadgetmies.github.io/mixtape_planner/)
 
 ![Screenshot](./screenshot.png)
 
-# Create React App Stuff below
+## Features
 
-# Getting Started with Create React App
+- **Harmonic mixing** — reorders tracks so adjacent tracks are musically compatible based on their keys (using the Camelot / musical key wheel system)
+- **Energy-aware** — factors track energy levels into the ordering to create natural flow
+- **Path diversity** — offers different ordering algorithms for varied results
+- **Visual tracklist** — view your reorganized playlist with an interactive chart
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+## Usage
 
-## Available Scripts
+1. Go to the app
+2. Click **Import / Edit TSV** in the sidebar
+3. Paste a tab-separated block with columns `Artist`, `Title`, `Tempo`, `Key` (and any other columns)
+4. Click **Parse** to load the tracklist
+5. Click **Solve** to reorder the tracks harmonically
 
-In the project directory, you can run:
+## Algorithm
 
-### `yarn start`
+The planner uses a graph walk algorithm that models tracks as nodes and transitions as edges weighted by harmonic compatibility and energy penalties. Read the full analysis in [docs/algorithm-analysis.md](docs/algorithm-analysis.md).
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+## Headless core (used by track-feature-extractor)
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+`src/setPlannerEntry.js` and `src/lib/setPlannerCore.js` + `src/lib/walks/*` are a
+headless, synchronous set-ordering core: JSON in, JSON out, with no Worker, DOM or
+`postMessage`. [track-feature-extractor](https://github.com/gadgetmies/track-feature-extractor)
+(tfe) runs it in an embedded V8 through the globals `planSet(params)`,
+`planStart(params)` and `planStep(sliceMs)`. The web UI here still uses
+`breadthWalk.js`. The sources were recovered from tfe's vendored bundle; see
+[docs/core-recovery.md](docs/core-recovery.md).
 
-### `yarn test`
+```bash
+yarn build:core   # -> build-core/setplanner_core.js (pinned esbuild, IIFE, es2020)
+yarn test:core    # node tests: src/test/core*.js
+scripts/check-core-identity.sh ../track-feature-extractor/apps/desktop/vendor/setplanner_core.js
+```
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+Rules:
 
-### `yarn build`
+- **No third-party code in the bundle.** The core imports only `src/lib/*`. It uses
+  the in-repo `seededRandom.js`, not `seedrandom`, which stays for the React app.
+- **tfe vendors `build-core/setplanner_core.js` unchanged** as
+  `apps/desktop/vendor/setplanner_core.js` and never hand-edits it. To change
+  planner behaviour, edit the sources here, run `yarn build:core`, and copy the file.
+  `check-core-identity.sh` proves that a vendored copy equals the current build.
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+Optional inputs (all absent means the original behaviour, byte-for-byte):
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+| Input | Where | Meaning |
+|---|---|---|
+| `artistWindow` | param, int | No two tracks sharing a person within N positions. Absent or ≤ 1: off. |
+| `people` | node, int[] | The node's people. Absent or empty: never conflicts. |
+| `windowPrefix` | param, int[][] | People sets of the tracks before position 0, oldest first. Position 0 is never rejected. |
+| `labelWeight` | param, number | Signed adjacent label cost: > 0 cohesive (a label change costs `w`), < 0 vary (a repeat costs `|w|`). Absent or 0: off. Cost-only, so ratings still win. |
+| `label` | node, int | The node's label id. Absent: unknown, costs 0. |
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+## Tech Stack
 
-### `yarn eject`
+- React 17
+- Material-UI
+- ApexCharts (for visualization)
+- Ramda (functional utilities)
+- Create React App
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+## Development
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+```bash
+yarn install
+yarn start        # dev server at localhost:3000
+yarn test         # run tests
+yarn build        # production build
+yarn build:core   # headless core bundle (see above)
+yarn test:core    # headless core tests
+```
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+## License
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `yarn build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+MIT

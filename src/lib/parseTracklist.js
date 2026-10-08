@@ -1,4 +1,5 @@
 import assert from 'assert'
+import * as uuid from 'uuid'
 
 const parseTracklist = (list) => {
   const rows = list
@@ -16,15 +17,18 @@ const parseTracklist = (list) => {
 
   const propertyNames = headers.slice(4)
 
-  return validRows.slice(1).map(([artist, title, tempo, key, ...propertyValues]) => {
+  return validRows.slice(1).map(([artist, title, tempo, key, ...propertyValues], i) => {
     try {
       return {
         title,
         artist,
+        position: i,
+        id: i,
         keyNumber: parseInt(key.slice(0, -1)),
         isMinor: key[key.length - 1] === 'B' || key[key.length - 1] === 'd',
         tempo: parseInt(tempo),
         properties: Object.fromEntries(propertyValues.map((value, i) => [propertyNames[i], value.match(/(\d+)$/)[1]])),
+        locked: i === 0,
       }
     } catch (e) {
       console.error(`Error processing row: ${title} ${artist} ${key} ${propertyValues}`)
