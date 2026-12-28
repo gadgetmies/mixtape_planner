@@ -12,9 +12,15 @@
 // The pool keeps the best representative per Hamming cluster. When no
 // complete ordering exists, result() falls back to the best DFS partial chain
 // (tfe ADR 0017).
+//
+// With required tracks (./required.js) both explorers step only where all of them
+// still fit. A dive that finds no such step goes on without that rule and ends as
+// a partial; when the DFS proves that no ordering holds them all, it searches once
+// more for the best partial instead.
 
 import { defaultDiversityThreshold } from '../pathDiversity'
 import { finalize, routeQuality } from './finalize'
+import { createRequired } from './required'
 
 export function createSearch(ctx) {
   const {
@@ -65,6 +71,10 @@ export function createSearch(ctx) {
   let dfsDone = false
   let done = false
   let timedOut = false
+
+  const must = ctx.required.length ? createRequired(ctx, ctx.required) : null
+  // The DFS's second pass, after the first proved that no ordering is complete.
+  let relaxed = false
 
   const routeS = (rc, arc) => routeQuality(rc, A) - arc
   const ranksAbove = (a, b) => a.S > b.S || (a.S === b.S && a.cos < b.cos)
@@ -122,18 +132,20 @@ export function createSearch(ctx) {
     return a.length < b.length
   }
 
-  // Best partial chain: longest first, then S, then cost, then lexicographic.
-  const considerPartial = (order, cos, arc, rc, L) => {
+  // Best partial chain: most required tracks, then longest, then S, then cost, then lexicographic.
+  const considerPartial = (order, cos, arc, rc, L, placed = 0) => {
     if (L < 2) return
     const s = routeS(rc, arc)
+    if (bestPartial && placed < bestPartial.placed) return
     if (
       !bestPartial ||
+      placed > bestPartial.placed ||
       L > bestPartial.L ||
       (L === bestPartial.L && s > bestPartial.S) ||
       (L === bestPartial.L && s === bestPartial.S && cos < bestPartial.cos) ||
       (L === bestPartial.L && s === bestPartial.S && cos === bestPartial.cos && lexLess(order, bestPartial.order))
     ) {
-      bestPartial = { order: order.slice(), cos, arc, ratingCounts: rc.slice(), L, S: s }
+      bestPartial = { order: order.slice(), cos, arc, ratingCounts: rc.slice(), L, S: s, placed }
     }
   }
 
@@ -144,6 +156,17 @@ export function createSearch(ctx) {
     if (sMax < bound.S) return true
     if (sMax > bound.S) return false
     return cos + remaining * cMin > bound.cos
+  }
+
+  // Can this chain's descendants beat the best partial? Second DFS pass only.
+  const prunePartial = (q, arc, cos, left, L) => {
+    if (!bestPartial) return false
+    const placed = must.all.length - left.length + Math.min(left.length, n - L)
+    if (placed !== bestPartial.placed) return placed < bestPartial.placed
+    if (bestPartial.L < n) return false
+    const sMax = q + 2 * (n - L) - arc
+    if (sMax !== bestPartial.S) return sMax < bestPartial.S
+    return cos + (n - L) * cMin > bestPartial.cos
   }
 
   // Legal next steps from the end of `order` (shared by both dive kinds).
@@ -164,7 +187,27 @@ export function createSearch(ctx) {
     return out
   }
 
+  // The steps that keep every required track placeable, with their pull; all of
+  // `legal` when there is none (the dive then ends as a partial).
+  const requiredEdges = (legal, order, left) => {
+    const last = order[order.length - 1]
+    const L = order.length
+    const fits = legal.filter((c) => must.feasible(c.edge.to, must.without(left, c.edge.to), L + 1))
+    const kept = fits.length ? fits : legal
+    for (const c of kept) c.s += must.pull(last, c.edge.to, left, L)
+    return kept
+  }
+
+  // End of a dive: complete only with all its tracks and all the required ones.
+  const endDive = (order, cos, arc, rc, left) => {
+    if (order.length === n && !left.length) addComplete(order.slice(), cos, arc, rc.slice())
+    else if (must) considerPartial(order, cos, arc, rc, order.length, must.all.length - left.length)
+  }
+  const noneLeft = []
+  const startLeft = (id) => (must ? must.without(must.all, id) : noneLeft)
+
   const greedyDive = (startId) => {
+    let left = startLeft(startId)
     const order = [startId]
     const visited = new Set([startId])
     let cos = 0
@@ -172,29 +215,34 @@ export function createSearch(ctx) {
     const rc = [0, 0, 0, 0]
     while (order.length < n) {
       let best = null
-      for (const c of legalEdges(order, visited)) {
+      let legal = legalEdges(order, visited)
+      if (must) legal = requiredEdges(legal, order, left)
+      for (const c of legal) {
         if (!best || c.s > best.s || (c.s === best.s && c.cos < best.cos)) best = c
       }
-      if (!best) return
+      if (!best) break
       const b = ratingBucket(best.edge)
       if (b >= 0) rc[b] += 1
       cos += best.cos
       arc += best.arc
       visited.add(best.edge.to)
       order.push(best.edge.to)
+      if (must) left = must.without(left, best.edge.to)
     }
-    addComplete(order.slice(), cos, arc, rc.slice())
+    endDive(order, cos, arc, rc, left)
   }
 
   const randomDive = (startId) => {
+    let left = startLeft(startId)
     const order = [startId]
     const visited = new Set([startId])
     let cos = 0
     let arc = arcPenalty(0, startId)
     const rc = [0, 0, 0, 0]
     while (order.length < n) {
-      const legal = legalEdges(order, visited)
-      if (!legal.length) return
+      let legal = legalEdges(order, visited)
+      if (must) legal = requiredEdges(legal, order, left)
+      if (!legal.length) break
       let tot = 0
       const w = new Array(legal.length)
       for (let i = 0; i < legal.length; i++) {
@@ -218,11 +266,14 @@ export function createSearch(ctx) {
       arc += chosen.arc
       visited.add(chosen.edge.to)
       order.push(chosen.edge.to)
+      if (must) left = must.without(left, chosen.edge.to)
     }
-    addComplete(order.slice(), cos, arc, rc.slice())
+    endDive(order, cos, arc, rc, left)
   }
 
-  const starts = intro != null ? [intro] : shuffle(allIds.slice())
+  let starts = intro != null ? [intro] : shuffle(allIds.slice())
+  // The pinned last track opens no chain: it would count as a placed required one.
+  if (must && n > 1 && outro != null && starts.length > 1) starts = starts.filter((id) => id !== outro)
   let diveCursor = 0
   const nextDiveStart = () => {
     const id = starts[diveCursor % starts.length]
@@ -242,13 +293,18 @@ export function createSearch(ctx) {
       q: 0,
       children: orderNeighbours((edges[id] || []).slice()),
       ci: 0,
+      left: startLeft(id),
     })
   }
 
   // One DFS expansion; returns true when the whole tree is exhausted.
   const dfsStep = () => {
     if (stack.length === 0) {
-      if (startCursor >= starts.length) return true
+      if (startCursor >= starts.length) {
+        if (!must || relaxed || pool.length) return true
+        relaxed = true
+        startCursor = 0
+      }
       pushRoot(starts[startCursor++])
       return false
     }
@@ -273,12 +329,18 @@ export function createSearch(ctx) {
     if (bucket >= 0) childRc[bucket] += 1
     const childQ = frame.q + edgeQuality(edge.rating, A)
     const childL = frame.order.length + 1
+    const left = must ? must.without(frame.left, edge.to) : noneLeft
+    if (must && !relaxed && !must.feasible(edge.to, left, childL)) return false
     const childOrder = frame.order.concat(edge.to)
     if (childL === n) {
-      if (outro == null || edge.to === outro) addComplete(childOrder, childCos, childArc, childRc)
+      if (outro == null || edge.to === outro) {
+        if (left.length) considerPartial(childOrder, childCos, childArc, childRc, childL, must.all.length - left.length)
+        else addComplete(childOrder, childCos, childArc, childRc)
+      }
       return false
     }
-    considerPartial(childOrder, childCos, childArc, childRc, childL)
+    considerPartial(childOrder, childCos, childArc, childRc, childL, must ? must.all.length - left.length : 0)
+    if (relaxed && prunePartial(childQ, childArc, childCos, left, childL)) return false
     if (prune(childQ, childArc, childCos, childL)) return false
     if (++expanded > maxExpansions) {
       stopped = true
@@ -295,12 +357,14 @@ export function createSearch(ctx) {
       q: childQ,
       children: orderNeighbours((edges[edge.to] || []).slice()),
       ci: 0,
+      left,
     })
     return false
   }
 
   if (n === 1) {
     for (const id of starts) {
+      if (startLeft(id).length) continue
       addComplete([id], 0, arcPenalty(0, id), [0, 0, 0, 0])
       if (stopped) break
     }

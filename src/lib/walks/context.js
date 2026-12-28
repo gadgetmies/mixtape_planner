@@ -95,6 +95,7 @@ export function buildContext(params) {
     outro, // optional pinned last node id
     artistWindow, // optional: no shared person within N positions (<= 1 => off)
     windowPrefix, // optional: people sets before position 0, oldest -> newest
+    required, // optional ids every complete ordering must contain; absent => off
     labelWeight, // optional signed label term: > 0 cohesive, < 0 vary, 0 => off
   } = params
 
@@ -257,6 +258,7 @@ export function buildContext(params) {
     excludeTwoStar,
     intro,
     outro,
+    required: Array.isArray(required) ? required : [],
     hammingThreshold,
     timeoutMs,
     startTime,

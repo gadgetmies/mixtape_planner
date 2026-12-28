@@ -59,6 +59,7 @@ Optional inputs (all absent means the original behaviour, byte-for-byte):
 | `windowPrefix` | param, int[][] | People sets of the tracks before position 0, oldest first. Position 0 is never rejected. |
 | `labelWeight` | param, number | Signed adjacent label cost: > 0 cohesive (a label change costs `w`), < 0 vary (a repeat costs `|w|`). Absent or 0: off. Cost-only, so ratings still win. |
 | `label` | node, int | The node's label id. Absent: unknown, costs 0. |
+| `required` | param, int[] | Node ids that every complete ordering contains. When none can hold them all, the result is `partial` and keeps as many of them as possible, then the longest chain. Absent or empty: off. |
 
 ## Tech Stack
 
